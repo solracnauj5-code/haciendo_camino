@@ -1,0 +1,12 @@
+{
+  "name": "bitacora-transporte",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Registro interno de remitos y gastos de transporte",
+  "scripts": {
+    "start": "node server.js",
+    "user:create": "node scripts/manage-user.js create",
+    "user:reset": "node scripts/manage-user.js reset",
+    "test": "node --test"
+  }
+}
