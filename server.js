@@ -1,18 +1,15 @@
 const http = require("node:http");
+const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 const path = require("node:path");
-const { randomBytes, randomUUID } = require("node:crypto");
-const { readJsonFile, verifyPassword, writeJsonFile } = require("./auth-utils");
+const { hashPassword, verifyPassword } = require("./auth-utils");
+const { createStore, publicUser } = require("./data-store");
 
 const ROOT = __dirname;
 const SESSION_COOKIE = "bitacora_session";
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const MAX_LOGIN_ATTEMPTS = 10;
-const MAX_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_BODY_BYTES = 4_000_000;
 const MAX_PHOTO_CHARS = 1_500_000;
-const UNIT_TYPES = new Set(["Camión", "Utilitario mediano", "Utilitario chico"]);
-const REMITO_STATUSES = new Set(["Entregado", "Pendiente", "Con incidencia"]);
-const EXPENSE_CATEGORIES = new Set(["Combustible", "Peaje", "Estacionamiento", "Comida", "Reparación", "Otro"]);
+const USER_ROLES = new Set(["ADMIN", "ADMINISTRATIVA", "CHOFER"]);
 const STATIC_FILES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
@@ -39,7 +36,7 @@ function setSecurityHeaders(response) {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("X-Frame-Options", "DENY");
   response.setHeader("Referrer-Policy", "same-origin");
-  response.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  response.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
 }
 
 function parseCookies(header = "") {
@@ -50,45 +47,10 @@ function parseCookies(header = "") {
   }).filter(([key]) => key));
 }
 
-function readRequestJson(request) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new HttpError(413, "El pedido supera el tamaño permitido."));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        reject(new HttpError(400, "El pedido no contiene JSON válido."));
-      }
-    });
-    request.on("error", reject);
-  });
-}
-
-function assertSameOrigin(request) {
-  const origin = request.headers.origin;
-  let originHost = "";
-  try {
-    originHost = origin ? new URL(origin).host : "";
-  } catch {
-    originHost = "";
-  }
-  if (!originHost || originHost !== request.headers.host) {
-    throw new HttpError(403, "Origen de pedido no permitido.");
-  }
-}
-
-function safeUser(user) {
-  return { id: user.id, username: user.username, role: user.role };
+function validDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
 function validateText(value, field, maxLength, required = false) {
@@ -98,110 +60,212 @@ function validateText(value, field, maxLength, required = false) {
   return value.trim();
 }
 
-function validatePhoto(value) {
-  if (value === "" || value === undefined) return "";
-  if (typeof value !== "string" || value.length > MAX_PHOTO_CHARS || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(value)) {
-    throw new HttpError(400, "Una de las fotos no es válida o supera el tamaño permitido.");
+function validatePhoto(value, field) {
+  if (typeof value !== "string" || value.length > MAX_PHOTO_CHARS ||
+      !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(value)) {
+    throw new HttpError(400, `La foto de ${field} no es válida o supera el tamaño permitido.`);
   }
   return value;
 }
 
-function validateReport(input) {
+function validateTrip(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new HttpError(400, "El reporte no tiene un formato válido.");
+    throw new HttpError(400, "El viaje no tiene un formato válido.");
   }
-  const date = validateText(input.date, "fecha", 10, true);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
-    throw new HttpError(400, "La fecha del reporte no es válida.");
+  if (!validDate(input.date)) throw new HttpError(400, "La fecha del viaje no es válida.");
+  const packageCount = Number(input.packageCount);
+  const weightKg = Number(input.weightKg);
+  if (!Number.isSafeInteger(packageCount) || packageCount < 1 || packageCount > 100000) {
+    throw new HttpError(400, "La cantidad de bultos debe ser un entero mayor a cero.");
   }
-  const driver = validateText(input.driver, "chofer", 120, true);
-  const unitType = validateText(input.unitType, "tipo de unidad", 32, true);
-  if (!UNIT_TYPES.has(unitType)) throw new HttpError(400, "El tipo de unidad no es válido.");
-  const plate = validateText(input.plate, "patente", 12, true).toLocaleUpperCase("es-AR");
-  const odoStart = input.odoStart === "" || input.odoStart == null ? "" : Number(input.odoStart);
-  const odoEnd = input.odoEnd === "" || input.odoEnd == null ? "" : Number(input.odoEnd);
-  if ([odoStart, odoEnd].some((value) => value !== "" && (!Number.isSafeInteger(value) || value < 0)) ||
-      (odoStart !== "" && odoEnd !== "" && odoEnd < odoStart)) {
-    throw new HttpError(400, "Los valores del odómetro no son válidos.");
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 9999999999.99) {
+    throw new HttpError(400, "El peso debe ser mayor a cero y estar expresado en kg.");
   }
-  if (!Array.isArray(input.remitos) || input.remitos.length > 100 ||
-      !Array.isArray(input.expenses) || input.expenses.length > 100 ||
-      (!input.remitos.length && !input.expenses.length)) {
-    throw new HttpError(400, "El reporte debe incluir al menos un remito o gasto y no superar 100 de cada uno.");
+  if (typeof input.emptyReturn !== "boolean") {
+    throw new HttpError(400, "Indicá si corresponde la devolución de vacío.");
   }
-
-  const remitos = input.remitos.map((item) => {
-    const status = validateText(item?.status, "estado del remito", 24, true);
-    if (!REMITO_STATUSES.has(status)) throw new HttpError(400, "El estado de un remito no es válido.");
-    return {
-      number: validateText(item?.number, "número de remito", 80, true),
-      destination: validateText(item?.destination || "", "destino", 160),
-      status,
-      note: validateText(item?.note || "", "observación del remito", 500),
-      photo: validatePhoto(item?.photo || "")
-    };
-  });
-  const expenses = input.expenses.map((item) => {
-    const category = validateText(item?.category, "concepto del gasto", 32, true);
-    const amount = Number(item?.amount);
-    if (!EXPENSE_CATEGORIES.has(category) || !Number.isFinite(amount) || amount <= 0 || amount > 999999999.99) {
-      throw new HttpError(400, "Un gasto tiene un concepto o importe no válido.");
-    }
-    return {
-      category,
-      amount,
-      detail: validateText(item?.detail || "", "detalle del gasto", 500),
-      photo: validatePhoto(item?.photo || "")
-    };
-  });
-
-  return {
-    date, driver, unitType, plate, odoStart, odoEnd, remitos, expenses,
+  const trip = {
+    date: input.date,
+    client: validateText(input.client, "cliente", 160, true),
+    dispatchNumber: validateText(input.dispatchNumber || "", "número de despacho o permiso de embarque", 100),
+    origin: validateText(input.origin, "origen", 250, true),
+    destination: validateText(input.destination, "destino", 250, true),
+    packageCount,
+    weightKg: Math.round(weightKg * 100) / 100,
+    emptyReturn: input.emptyReturn,
     notes: validateText(input.notes || "", "observaciones", 2000)
+  };
+  if (Object.hasOwn(input, "remito")) trip.remito = validateText(input.remito || "", "remito", 80);
+  for (const [field, label] of [["remitoPhoto", "remito"], ["customsExitPhoto", "salida de aduana"]]) {
+    if (Object.hasOwn(input, field)) {
+      trip[field] = input[field] === "" ? "" : validatePhoto(input[field], label);
+    }
+  }
+  return trip;
+}
+
+function validateBilling(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "La facturación no tiene un formato válido.");
+  }
+  const amount = Number(input.invoiceAmount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 9999999999.99) {
+    throw new HttpError(400, "El importe facturado debe ser mayor a cero.");
+  }
+  if (!validDate(input.invoiceDate)) throw new HttpError(400, "La fecha de facturación no es válida.");
+  return {
+    invoiceAmount: Math.round(amount * 100) / 100,
+    invoiceDate: input.invoiceDate,
+    adminNotes: validateText(input.adminNotes || "", "observaciones administrativas", 2000)
   };
 }
 
-function createAppServer(options = {}) {
-  const dataDir = options.dataDir || process.env.DATA_DIR || path.join(ROOT, "data");
-  const usersFile = path.join(dataDir, "users.json");
-  const reportsFile = path.join(dataDir, "reports.json");
-  const cookieSecure = options.cookieSecure ?? (process.env.COOKIE_SECURE === "true" || process.env.NODE_ENV === "production");
-  const sessions = new Map();
-  const loginAttempts = new Map();
-  let reportWriteQueue = Promise.resolve();
+function validateNewUser(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "El usuario no tiene un formato válido.");
+  }
+  const fullName = validateText(input.fullName, "nombre completo", 120, true);
+  const username = validateText(input.username, "usuario", 32, true).toLowerCase();
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    throw new HttpError(400, "El usuario debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo.");
+  }
+  if (!USER_ROLES.has(input.role)) throw new HttpError(400, "El rol no es válido.");
+  if (input.active !== undefined && typeof input.active !== "boolean") {
+    throw new HttpError(400, "El estado activo no es válido.");
+  }
+  if (typeof input.password !== "string" || input.password.length < 8 || input.password.length > 256) {
+    throw new HttpError(400, "La contraseña debe tener entre 8 y 256 caracteres.");
+  }
+  return { fullName, username, password: input.password, role: input.role, active: input.active !== false };
+}
 
-  function cookie(value, maxAge) {
-    return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? "; Secure" : ""}`;
+function validateUserUpdate(input, current) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "Los datos del usuario no son válidos.");
+  }
+  const changes = {};
+  if (Object.hasOwn(input, "fullName")) changes.fullName = validateText(input.fullName, "nombre completo", 120, true);
+  if (Object.hasOwn(input, "username")) {
+    const username = validateText(input.username, "usuario", 32, true).toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new HttpError(400, "El nombre de usuario no es válido.");
+    changes.username = username;
+  }
+  if (Object.hasOwn(input, "role")) {
+    if (!USER_ROLES.has(input.role)) throw new HttpError(400, "El rol no es válido.");
+    changes.role = input.role;
+  }
+  if (Object.hasOwn(input, "active")) {
+    if (typeof input.active !== "boolean") throw new HttpError(400, "El estado activo no es válido.");
+    changes.active = input.active;
+  }
+  if (Object.hasOwn(input, "password") && input.password !== "") {
+    if (typeof input.password !== "string" || input.password.length < 8 || input.password.length > 256) {
+      throw new HttpError(400, "La contraseña debe tener entre 8 y 256 caracteres.");
+    }
+    changes.passwordHash = null;
+    changes.newPassword = input.password;
+  }
+  return { ...current, ...changes };
+}
+
+function safeUser(user) {
+  return publicUser(user);
+}
+
+function createAppHandler(options = {}) {
+  const store = options.store || createStore(options);
+  const sessionSecret = options.sessionSecret || process.env.SESSION_SECRET ||
+    (process.env.VERCEL === "1" ? "" : randomBytes(32).toString("hex"));
+  if (!sessionSecret) throw new Error("SESSION_SECRET debe configurarse para desplegar en Vercel.");
+  const cookieSecure = options.cookieSecure ?? (process.env.NODE_ENV === "production" || process.env.VERCEL === "1");
+  const loginAttempts = new Map();
+
+  function sign(value) {
+    return createHmac("sha256", sessionSecret).update(value).digest("base64url");
+  }
+
+  function createSession(user) {
+    const payload = Buffer.from(JSON.stringify({
+      id: user.id,
+      updatedAt: user.updatedAt,
+      expiresAt: Date.now() + SESSION_LIFETIME_MS
+    })).toString("base64url");
+    return `${payload}.${sign(payload)}`;
   }
 
   async function currentUser(request, response) {
     const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    const session = token && sessions.get(token);
-    if (!session) return null;
-    if (session.expiresAt <= Date.now()) {
-      sessions.delete(token);
+    if (!token) return null;
+    const [payload, signature, extra] = token.split(".");
+    if (!payload || !signature || extra) return null;
+    const expected = Buffer.from(sign(payload));
+    const received = Buffer.from(signature);
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) return null;
+    let session;
+    try {
+      session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    } catch {
+      return null;
+    }
+    if (!session.id || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
       response.setHeader("Set-Cookie", cookie("", 0));
       return null;
     }
-    const users = await readJsonFile(usersFile, []);
-    const user = users.find((item) => item.id === session.userId);
-    if (!user || user.passwordHash !== session.passwordHash) {
-      sessions.delete(token);
+    const user = await store.findUserById(session.id);
+    if (!user || !user.active || user.updatedAt !== session.updatedAt) {
       response.setHeader("Set-Cookie", cookie("", 0));
       return null;
     }
     return user;
   }
 
-  async function updateReports(update) {
-    const operation = reportWriteQueue.then(async () => {
-      const reports = await readJsonFile(reportsFile, []);
-      const result = await update(reports);
-      if (result.reports) await writeJsonFile(reportsFile, result.reports);
-      return result.value;
+  function cookie(value, maxAge) {
+    return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? "; Secure" : ""}`;
+  }
+
+  function assertSameOrigin(request) {
+    const origin = request.headers.origin;
+    let originHost = "";
+    try {
+      originHost = origin ? new URL(origin).host : "";
+    } catch {
+      originHost = "";
+    }
+    if (!originHost || originHost !== request.headers.host) throw new HttpError(403, "Origen de pedido no permitido.");
+  }
+
+  function readRequestJson(request) {
+    if (request.body !== undefined) {
+      if (typeof request.body === "object" && request.body !== null) return Promise.resolve(request.body);
+      if (typeof request.body === "string") {
+        try {
+          return Promise.resolve(JSON.parse(request.body));
+        } catch {
+          return Promise.reject(new HttpError(400, "El pedido no contiene JSON válido."));
+        }
+      }
+    }
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks = [];
+      request.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          reject(new HttpError(413, "El pedido supera el tamaño permitido."));
+          request.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      request.on("end", () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        } catch {
+          reject(new HttpError(400, "El pedido no contiene JSON válido."));
+        }
+      });
+      request.on("error", reject);
     });
-    reportWriteQueue = operation.catch(() => {});
-    return operation;
   }
 
   async function handle(request, response) {
@@ -217,43 +281,29 @@ function createAppServer(options = {}) {
     if (route === "POST /api/login") {
       assertSameOrigin(request);
       const body = await readRequestJson(request);
-      const ip = request.socket.remoteAddress || "unknown";
-      const now = Date.now();
+      const ip = request.socket?.remoteAddress || "unknown";
       const username = typeof body?.username === "string" ? body.username.trim().toLowerCase().slice(0, 32) : "";
       const attemptKey = `${ip}:${username}`;
-      if (loginAttempts.size > 1000) {
-        for (const [key, entry] of loginAttempts) {
-          if (entry.resetAt <= now) loginAttempts.delete(key);
-        }
-      }
+      const now = Date.now();
       const attempts = loginAttempts.get(attemptKey);
-      if (attempts && attempts.resetAt > now && attempts.count >= MAX_LOGIN_ATTEMPTS) {
+      if (attempts && attempts.resetAt > now && attempts.count >= 10) {
         return sendJson(response, 429, { error: "Demasiados intentos. Esperá unos minutos e intentá de nuevo." });
       }
-      const users = await readJsonFile(usersFile, []);
-      const user = users.find((item) => item.username === username);
+      const user = await store.findUserByUsername(username);
       const validPassword = await verifyPassword(typeof body?.password === "string" ? body.password : "", user?.passwordHash);
-      if (!user || !validPassword) {
-        const next = attempts && attempts.resetAt > now
+      if (!user || !user.active || !validPassword) {
+        loginAttempts.set(attemptKey, attempts && attempts.resetAt > now
           ? { count: attempts.count + 1, resetAt: attempts.resetAt }
-          : { count: 1, resetAt: now + LOGIN_WINDOW_MS };
-        loginAttempts.set(attemptKey, next);
+          : { count: 1, resetAt: now + 15 * 60 * 1000 });
         return sendJson(response, 401, { error: "Usuario o contraseña incorrectos." });
       }
       loginAttempts.delete(attemptKey);
-      for (const [token, session] of sessions) {
-        if (session.expiresAt <= now) sessions.delete(token);
-      }
-      const token = randomBytes(32).toString("hex");
-      sessions.set(token, { userId: user.id, passwordHash: user.passwordHash, expiresAt: now + SESSION_LIFETIME_MS });
-      response.setHeader("Set-Cookie", cookie(token, Math.floor(SESSION_LIFETIME_MS / 1000)));
+      response.setHeader("Set-Cookie", cookie(createSession(user), Math.floor(SESSION_LIFETIME_MS / 1000)));
       return sendJson(response, 200, { user: safeUser(user) });
     }
 
     if (route === "POST /api/logout") {
       assertSameOrigin(request);
-      const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-      if (token) sessions.delete(token);
       response.setHeader("Set-Cookie", cookie("", 0));
       return sendJson(response, 200, { ok: true });
     }
@@ -262,40 +312,204 @@ function createAppServer(options = {}) {
       const user = await currentUser(request, response);
       if (!user) return sendJson(response, 401, { error: "Iniciá sesión para continuar." });
 
-      if (route === "GET /api/reports") {
-        const reports = await readJsonFile(reportsFile, []);
-        const visible = user.role === "admin" ? reports : reports.filter((report) => report.ownerId === user.id);
-        visible.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-        return sendJson(response, 200, { reports: visible });
-      }
-
-      if (route === "POST /api/reports") {
-        assertSameOrigin(request);
-        const report = validateReport(await readRequestJson(request));
-        const saved = {
-          ...report,
-          id: randomUUID(),
-          ownerId: user.id,
-          ownerName: user.username,
-          createdAt: new Date().toISOString()
-        };
-        await updateReports((reports) => ({ reports: [...reports, saved], value: saved }));
-        return sendJson(response, 201, { report: saved });
-      }
-
-      const deleteMatch = request.method === "DELETE" && url.pathname.match(/^\/api\/reports\/([0-9a-f-]{36})$/i);
-      if (deleteMatch) {
-        assertSameOrigin(request);
-        await updateReports((reports) => {
-          const report = reports.find((item) => item.id === deleteMatch[1]);
-          if (!report) throw new HttpError(404, "No se encontró el reporte.");
-          if (user.role !== "admin" && report.ownerId !== user.id) {
-            throw new HttpError(403, "No tenés permiso para eliminar este reporte.");
-          }
-          return { reports: reports.filter((item) => item.id !== report.id), value: true };
+      if (route === "GET /api/trips") {
+        const trips = await store.listTrips();
+        return sendJson(response, 200, {
+          trips: user.role === "CHOFER" ? trips.filter((trip) => trip.driverId === user.id) : trips
         });
-        return sendJson(response, 200, { ok: true });
       }
+
+      if (route === "POST /api/trips") {
+        assertSameOrigin(request);
+        const details = validateTrip(await readRequestJson(request));
+        const driverId = user.role === "CHOFER" ? user.id : null;
+        if (!driverId) throw new HttpError(403, "Sólo un chofer puede crear un viaje.");
+        const trip = await store.createTrip({
+          ...details,
+          remito: details.remito || "",
+          remitoPhoto: details.remitoPhoto || "",
+          customsExitPhoto: details.customsExitPhoto || "",
+          driverId,
+          driverName: user.fullName,
+          status: "BORRADOR",
+          invoiceAmount: null,
+          invoiceDate: "",
+          adminNotes: ""
+        }, user);
+        return sendJson(response, 201, { trip });
+      }
+
+      const photoMatch = request.method === "GET" && url.pathname.match(/^\/api\/trips\/(\d+)\/photos\/(remito|customs-exit)$/);
+      if (photoMatch) {
+        const id = Number(photoMatch[1]);
+        if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "El identificador del viaje no es válido.");
+        const field = photoMatch[2] === "remito" ? "remitoPhoto" : "customsExitPhoto";
+        const savedPhoto = await store.getTripPhoto(id, field);
+        if (!savedPhoto) throw new HttpError(404, "No se encontró el viaje.");
+        if (user.role === "CHOFER" && savedPhoto.driverId !== user.id) {
+          throw new HttpError(403, "No tenés permiso para ver esta foto.");
+        }
+        const match = /^data:image\/jpeg;base64,([a-zA-Z0-9+/]+=*)$/.exec(savedPhoto.photo);
+        if (!match) throw new HttpError(404, `Este viaje no tiene una foto de ${photoMatch[2]} guardada.`);
+        const image = Buffer.from(match[1], "base64");
+        response.writeHead(200, {
+          "Content-Type": "image/jpeg",
+          "Content-Length": image.length,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff"
+        });
+        return response.end(image);
+      }
+
+      const tripMatch = url.pathname.match(/^\/api\/trips\/(\d+)(?:\/(submit|billing|close|reopen))?$/);
+      if (tripMatch) {
+        const id = Number(tripMatch[1]);
+        const action = tripMatch[2] || "";
+        if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "El identificador del viaje no es válido.");
+
+        if (action === "submit" && request.method === "POST") {
+          assertSameOrigin(request);
+          if (user.role !== "CHOFER") throw new HttpError(403, "Sólo el chofer puede enviar su viaje a facturación.");
+          const trip = await store.updateTrip(id, user, (current) => {
+            if (current.driverId !== user.id) throw new HttpError(403, "No tenés permiso para modificar este viaje.");
+            if (current.status !== "BORRADOR") throw new HttpError(409, "Sólo se puede enviar un borrador a facturación.");
+            if (!current.remitoPhoto || !current.customsExitPhoto) {
+              throw new HttpError(409, "Adjuntá la foto del remito y la de salida de aduana antes de enviar el viaje.");
+            }
+            return { status: "PENDIENTE_FACTURACION" };
+          }, "TRIP_SUBMITTED");
+          if (!trip) throw new HttpError(404, "No se encontró el viaje.");
+          return sendJson(response, 200, { trip });
+        }
+
+        if (action === "billing" && request.method === "PUT") {
+          assertSameOrigin(request);
+          if (!["ADMIN", "ADMINISTRATIVA"].includes(user.role)) throw new HttpError(403, "No tenés permiso para modificar la facturación.");
+          const billing = validateBilling(await readRequestJson(request));
+          const trip = await store.updateTrip(id, user, (current) => {
+            if (current.status === "CERRADO") throw new HttpError(409, "El viaje está cerrado. Un administrador debe reabrirlo antes de editarlo.");
+            if (!["PENDIENTE_FACTURACION", "FACTURADO", "REABIERTO"].includes(current.status)) {
+              throw new HttpError(409, "El viaje todavía no está pendiente de facturación.");
+            }
+            return { ...billing, status: "FACTURADO" };
+          }, "BILLING_UPDATED");
+          if (!trip) throw new HttpError(404, "No se encontró el viaje.");
+          return sendJson(response, 200, { trip });
+        }
+
+        if (action === "close" && request.method === "POST") {
+          assertSameOrigin(request);
+          if (!["ADMIN", "ADMINISTRATIVA"].includes(user.role)) throw new HttpError(403, "Sólo administración puede cerrar viajes.");
+          const trip = await store.updateTrip(id, user, (current) => {
+            if (current.status !== "FACTURADO" || current.invoiceAmount == null) {
+              throw new HttpError(409, "Cargá la facturación antes de cerrar el viaje.");
+            }
+            return { status: "CERRADO" };
+          }, "TRIP_CLOSED");
+          if (!trip) throw new HttpError(404, "No se encontró el viaje.");
+          return sendJson(response, 200, { trip });
+        }
+
+        if (action === "reopen" && request.method === "POST") {
+          assertSameOrigin(request);
+          if (user.role !== "ADMIN") throw new HttpError(403, "Sólo un administrador puede reabrir viajes.");
+          const trip = await store.updateTrip(id, user, (current) => {
+            if (current.status !== "CERRADO") throw new HttpError(409, "Sólo se puede reabrir un viaje cerrado.");
+            return { status: "REABIERTO" };
+          }, "TRIP_REOPENED");
+          if (!trip) throw new HttpError(404, "No se encontró el viaje.");
+          return sendJson(response, 200, { trip });
+        }
+
+        if (!action && request.method === "PUT") {
+          assertSameOrigin(request);
+          const details = validateTrip(await readRequestJson(request));
+          const trip = await store.updateTrip(id, user, (current) => {
+            if (user.role === "CHOFER") {
+              if (current.driverId !== user.id) throw new HttpError(403, "No tenés permiso para modificar este viaje.");
+              if (["CERRADO", "REABIERTO"].includes(current.status)) {
+                throw new HttpError(409, "Sólo podés editar viajes propios que sigan abiertos y no hayan sido reabiertos.");
+              }
+            } else if (current.status === "CERRADO") {
+              throw new HttpError(409, "El viaje está cerrado. Un administrador debe reabrirlo antes de editarlo.");
+            }
+            return details;
+          }, "TRIP_UPDATED");
+          if (!trip) throw new HttpError(404, "No se encontró el viaje.");
+          return sendJson(response, 200, { trip });
+        }
+        return sendJson(response, 404, { error: "No se encontró la operación solicitada." });
+      }
+
+      if (route === "GET /api/users") {
+        if (user.role !== "ADMIN") throw new HttpError(403, "Sólo un administrador puede administrar usuarios.");
+        return sendJson(response, 200, { users: await store.listUsers() });
+      }
+
+      if (route === "POST /api/users") {
+        assertSameOrigin(request);
+        if (user.role !== "ADMIN") throw new HttpError(403, "Sólo un administrador puede crear usuarios.");
+        const input = validateNewUser(await readRequestJson(request));
+        const passwordHash = await hashPassword(input.password);
+        const created = await store.createUser({
+          fullName: input.fullName,
+          username: input.username,
+          passwordHash,
+          role: input.role,
+          active: input.active
+        }, user);
+        return sendJson(response, 201, { user: safeUser(created) });
+      }
+
+      const userMatch = url.pathname.match(/^\/api\/users\/([0-9a-f-]{36})$/i);
+      if (userMatch && request.method === "PATCH") {
+        assertSameOrigin(request);
+        if (user.role !== "ADMIN") throw new HttpError(403, "Sólo un administrador puede modificar usuarios.");
+        const current = await store.findUserById(userMatch[1]);
+        if (!current) throw new HttpError(404, "No se encontró el usuario.");
+        const body = await readRequestJson(request);
+        const updatedInput = validateUserUpdate(body, current);
+        if (current.id === user.id && (updatedInput.active === false || updatedInput.role !== "ADMIN")) {
+          throw new HttpError(400, "No podés desactivar ni cambiar el rol de tu propia cuenta.");
+        }
+        if (current.role === "ADMIN" && current.active &&
+            (updatedInput.role !== "ADMIN" || updatedInput.active === false)) {
+          const activeAdmins = (await store.listUsers()).filter((item) => item.role === "ADMIN" && item.active);
+          if (activeAdmins.length <= 1) throw new HttpError(409, "Debe quedar al menos un administrador activo.");
+        }
+        const passwordHash = updatedInput.newPassword ? await hashPassword(updatedInput.newPassword) : updatedInput.passwordHash;
+        const updated = await store.updateUser(current.id, user, () => ({
+          fullName: updatedInput.fullName,
+          username: updatedInput.username,
+          role: updatedInput.role,
+          active: updatedInput.active,
+          passwordHash
+        }), "USER_UPDATED");
+        return sendJson(response, 200, { user: safeUser(updated) });
+      }
+
+      if (route === "POST /api/users/password") {
+        assertSameOrigin(request);
+        if (!["ADMIN", "ADMINISTRATIVA"].includes(user.role)) {
+          throw new HttpError(403, "No tenés permiso para cambiar contraseñas de usuarios.");
+        }
+        const body = await readRequestJson(request);
+        const username = validateText(body?.username, "usuario", 32, true).toLowerCase();
+        if (typeof body?.password !== "string" || body.password.length < 8 || body.password.length > 256) {
+          throw new HttpError(400, "La contraseña debe tener entre 8 y 256 caracteres.");
+        }
+        const target = await store.findUserByUsername(username);
+        if (!target) throw new HttpError(404, "No se encontró el usuario.");
+        const passwordHash = await hashPassword(body.password);
+        const updated = await store.updateUser(target.id, user, () => ({ passwordHash }), "USER_PASSWORD_CHANGED");
+        return sendJson(response, 200, { user: safeUser(updated) });
+      }
+
+      if (route === "GET /api/audit") {
+        if (user.role !== "ADMIN") throw new HttpError(403, "Sólo un administrador puede consultar la auditoría.");
+        return sendJson(response, 200, { entries: await store.listAudit() });
+      }
+
       return sendJson(response, 404, { error: "No se encontró la operación solicitada." });
     }
 
@@ -314,26 +528,30 @@ function createAppServer(options = {}) {
     response.end("No encontrado");
   }
 
-  return http.createServer((request, response) => {
+  return (request, response) => {
     handle(request, response).catch((error) => {
       if (response.headersSent || response.destroyed) return;
-      if (error instanceof HttpError) return sendJson(response, error.status, { error: error.message });
+      if (error instanceof HttpError || Number.isInteger(error.status)) {
+        return sendJson(response, error.status, { error: error.message });
+      }
       console.error("Error interno al procesar el pedido:", error);
       sendJson(response, 500, { error: "Ocurrió un error interno. Intentá nuevamente." });
     });
-  });
+  };
+}
+
+function createAppServer(options = {}) {
+  return http.createServer(createAppHandler(options));
 }
 
 if (require.main === module) {
-  const server = createAppServer();
+  const handler = createAppHandler();
+  const server = http.createServer(handler);
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || "127.0.0.1";
   server.listen(port, host, () => {
     console.log(`Bitácora de transporte disponible en http://${host}:${port}`);
-    if (process.env.NODE_ENV === "production" && !process.env.COOKIE_SECURE) {
-      console.warn("Configurá COOKIE_SECURE=true cuando el servidor esté detrás de HTTPS.");
-    }
   });
 }
 
-module.exports = { createAppServer };
+module.exports = { createAppHandler, createAppServer };

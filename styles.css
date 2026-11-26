@@ -181,6 +181,63 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
 .login-error { margin: 14px 0 0; color: #a33e32; font-size: 11px; line-height: 1.5; }
 .login-footnote { margin: 20px 0 0; padding-top: 15px; border-top: 1px solid #edf0ee; color: #909b96; font-size: 10px; line-height: 1.6; }
 
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
+.stat-card { display: flex; min-height: 122px; flex-direction: column; justify-content: center; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.stat-card > span { color: #67756f; font-size: 11px; font-weight: 600; }
+.stat-card strong { color: var(--green-dark); font-size: 23px; letter-spacing: -.5px; }
+.stat-card small { color: #929d97; font-size: 10px; }
+.period-filter { display: flex; gap: 12px; justify-content: flex-end; }
+.trip-list, .user-list, .audit-list { display: grid; gap: 12px; }
+.trip-search { min-height: 39px; margin-bottom: 14px; }
+.trip-search input { height: 37px; }
+.trip-card, .user-card, .audit-card { padding: 17px 19px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
+.trip-card-head, .user-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; }
+.trip-card-head h3 { margin: 4px 0 0; font-size: 16px; }
+.trip-id { color: #8a9690; font-size: 9px; font-weight: 700; letter-spacing: .9px; }
+.status-badge { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 20px; color: #52635b; background: #edf1ee; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.status-borrador { color: #556b88; background: #edf2f8; }
+.status-pendiente_facturacion { color: #8a6023; background: #fbf3e5; }
+.status-facturado { color: #28624d; background: #e8f4ec; }
+.status-cerrado, .status-inactive { color: #6d7773; background: #ecefed; }
+.status-reabierto { color: #855248; background: #f9ece9; }
+.status-active { color: #28624d; background: #e8f4ec; }
+.trip-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px 15px; margin-top: 16px; }
+.trip-facts span { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.trip-facts small { color: #8a9690; font-size: 9px; }
+.trip-facts strong { overflow-wrap: anywhere; font-size: 11px; font-weight: 600; }
+.trip-notes, .trip-meta { margin: 13px 0 0; color: #68756f; font-size: 10px; line-height: 1.6; }
+.trip-meta { color: #919b96; }
+.trip-photo-row { flex-wrap: wrap; }
+.photo-fields { display: grid; gap: 8px; margin-top: 12px; }
+.trip-photo-preview { width: min(100%, 180px); max-height: 140px; object-fit: contain; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.trip-photo-view { display: block; width: min(100%, 360px); max-height: 280px; margin-top: 12px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #f7f9f7; }
+.trip-photo-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.trip-photo-gallery figure { margin: 0; }
+.trip-photo-gallery figcaption { margin-top: 12px; color: #68756f; font-size: 10px; font-weight: 600; }
+.remove-photo-button { padding: 5px 8px; border: 0; color: #9a6b60; background: transparent; font-size: 10px; }
+.remove-photo-button:hover { color: #c6533f; }
+.billing-panel { padding: 15px; border: 1px solid #e8eeea; border-radius: 9px; background: #fbfcfb; }
+.billing-panel h3, .billing-panel h4 { margin: 0 0 8px; font-size: 12px; }
+.billing-panel > p { margin: 0 0 13px; color: #87918e; font-size: 10px; line-height: 1.5; }
+.billing-panel .form-grid { margin-bottom: 12px; }
+.billing-lock-note { padding: 8px 10px; border-radius: 6px; background: #f1f4f2; }
+.billing-panel input:disabled, .billing-panel textarea:disabled { color: #78837e; background: #eef1ef; opacity: 1; }
+.trip-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.trip-actions .primary-button, .trip-actions .secondary-button, .inline-editor .primary-button, .user-card > .secondary-button { min-height: 34px; padding: 0 12px; font-size: 10px; }
+.inline-editor { margin-top: 15px; padding: 15px; border: 1px solid #e8eeea; border-radius: 9px; background: #fbfcfb; }
+.inline-editor h4 { margin: 0 0 12px; font-size: 12px; }
+.inline-editor > .primary-button { margin-top: 13px; }
+.user-card { display: grid; gap: 12px; }
+.user-card-heading { align-items: center; }
+.user-card-heading > strong { font-size: 12px; }
+.user-edit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.audit-card { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; color: #586760; font-size: 11px; line-height: 1.6; }
+.audit-card small { display: block; margin-top: 4px; color: #929d97; font-size: 9px; }
+.audit-card details { max-width: 45%; font-size: 10px; }
+.audit-card summary { cursor: pointer; color: var(--green); }
+.audit-card pre { max-width: 100%; max-height: 260px; overflow: auto; padding: 10px; color: #4a5751; background: #f3f6f4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trips-heading { margin-top: 26px; }
+
 @media (max-width: 650px) {
   .topbar { height: 60px; padding: 0 18px; }
   .brand { font-size: 15px; }
@@ -209,6 +266,13 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
   .report-summary small { font-size: 9px; }
   .report-stats { text-align: center; }
   .report-total { text-align: right; }
+  .trip-card, .user-card, .audit-card { padding: 14px 12px; }
+  .trip-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trip-photo-view { width: 100%; }
+  .trip-photo-gallery { grid-template-columns: 1fr; }
+  .user-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-card { flex-direction: column; }
+  .audit-card details { max-width: 100%; }
 }
 
 @media (max-width: 390px) {
@@ -216,4 +280,6 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
   .field-wide { grid-column: auto; }
   .history-heading { align-items: flex-start; flex-direction: column; }
   .secondary-button { align-self: flex-end; }
+  .user-edit-grid { grid-template-columns: 1fr; }
+  .period-filter { justify-content: flex-start; }
 }

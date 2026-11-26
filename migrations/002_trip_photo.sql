@@ -1,0 +1,2 @@
+ALTER TABLE trips
+  ADD COLUMN IF NOT EXISTS photo_data text NOT NULL DEFAULT '';

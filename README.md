@@ -1,47 +1,65 @@
 # Bitácora de transporte
 
-Aplicación interna para cargar reportes diarios de remitos y gastos. Requiere Node.js 20 o posterior y no necesita instalar dependencias.
+Registro y seguimiento de viajes para una empresa pequeña. Requiere Node.js 20 o posterior. Los datos se guardan en PostgreSQL al desplegar en Vercel; en desarrollo local, si no se configura `DATABASE_URL`, se usa `data/app.json`.
 
-## Primer inicio
+## Flujo de trabajo
 
-1. En una terminal, desde la carpeta del proyecto, crear la cuenta de administración:
+1. El chofer crea un viaje como `BORRADOR` con fecha de carga, cliente, despacho/permisos, origen, destino, bultos, peso y devolución de vacío. Debe adjuntar las fotos del remito y de la salida de aduana para enviarlo a facturación.
+2. La administrativa completa importe, fecha y observaciones; el viaje pasa a `FACTURADO`.
+3. Admin o administrativa cierran el viaje. El cierre bloquea las modificaciones.
+4. Sólo Admin puede reabrir un viaje cerrado. La reapertura y todas las modificaciones quedan en auditoría.
 
-   ```powershell
-   npm run user:create -- admin-central admin
-   ```
+Los choferes sólo ven sus viajes. Admin y administrativa pueden consultar todos los viajes; sólo Admin administra usuarios y consulta la auditoría. La administrativa también puede cambiar contraseñas manualmente.
 
-   La contraseña se solicita dos veces y no se muestra en pantalla. Debe tener al menos 12 caracteres. Entregala al usuario por un canal seguro.
+En celulares, ambos campos de foto sugieren abrir la cámara trasera y permiten usar la galería. El navegador puede solicitar permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
 
-2. Crear las cuentas del personal. El rol `driver` es el predeterminado:
+## Despliegue en Vercel con Neon
 
-   ```powershell
-   npm run user:create -- chofer01
-   npm run user:create -- operaciones admin
-   ```
-
-3. Iniciar la aplicación:
+1. Conectá una base Neon PostgreSQL al proyecto de Vercel y configurá `DATABASE_URL` con la cadena de conexión agrupada (pooled) para todos los entornos que vayas a usar.
+2. Generá una clave aleatoria de sesión y guardala como `SESSION_SECRET` en las variables de entorno de Vercel. Por ejemplo, en PowerShell:
 
    ```powershell
-   npm start
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
    ```
 
-4. Abrir `http://localhost:3000`.
+3. En una terminal con las credenciales de Neon cargadas, aplicá la migración:
 
-Las cuentas se guardan en `data/users.json` con contraseñas derivadas mediante scrypt. Los reportes y sus fotos se guardan en `data/reports.json`, en el servidor. La carpeta `data/` no debe incluirse en Git; respaldala de forma segura.
+   ```powershell
+   npm install
+   $env:DATABASE_URL = "postgresql://..."
+   npm run db:migrate
+   ```
 
-Los usuarios `driver` pueden consultar y eliminar sus propios reportes. La cuenta `admin` puede consultar y eliminar todos los reportes. Para restablecer una contraseña desde la terminal:
+4. Creá la primera cuenta administradora. El comando pide la contraseña dos veces y no la muestra:
+
+   ```powershell
+   npm run user:create -- admin-central ADMIN
+   ```
+
+   La contraseña debe tener entre 8 y 256 caracteres. Entregá las credenciales por un canal seguro.
+
+5. Desplegá el proyecto en Vercel. Las funciones de API usan `api/[...path].js`; la base de datos y la clave deben estar configuradas también en el entorno de producción.
+
+No uses archivos locales como almacenamiento de producción: Vercel requiere `DATABASE_URL` y se niega a iniciar sin él. El secreto de sesión no debe compartirse ni subirse al repositorio. La autenticación es usuario y contraseña; no hay OAuth ni recuperación por correo.
+
+## Desarrollo local
+
+Sin `DATABASE_URL`, `npm start` sirve la aplicación en `http://127.0.0.1:3000` y guarda los datos en `data/app.json`. Los usuarios antiguos de `data/users.json` se importan al inicializar el almacén local. Para crear la primera cuenta:
 
 ```powershell
-npm run user:reset -- chofer01
+npm run user:create -- admin-central ADMIN
+npm start
 ```
 
-La empresa entrega las credenciales nuevas fuera de la aplicación.
+Para crear un usuario adicional, el Admin puede usar la sección **Usuarios**. Para cambiar una contraseña desde la terminal:
 
-## Uso desde otros dispositivos
+```powershell
+npm run user:reset -- jperez
+```
 
-Para acceder desde celulares o computadoras de la empresa, alojá el servidor en un equipo interno y configurá un proxy HTTPS delante de Node. En producción, establecé `NODE_ENV=production` y `COOKIE_SECURE=true`; no expongas el servidor por HTTP en redes públicas. De forma predeterminada, el servidor solo escucha en `127.0.0.1`; para un proxy local en el mismo equipo no hace falta cambiarlo. Si la red interna debe acceder directamente al proceso, configurá `HOST=0.0.0.0` y restringí el acceso con el firewall.
+Para probar la integración con Neon en local, configurá `DATABASE_URL`, ejecutá `npm run db:migrate` y luego `npm start`.
 
-Antes de una puesta en producción, definí quién administrará las cuentas, el procedimiento de recuperación de contraseñas y las copias de seguridad de `data/`.
+Los reportes de la versión anterior guardados en `data/reports.json` no se convierten automáticamente al nuevo modelo de viajes. Conservá una copia y exportalos antes de retirar esos datos.
 
 ## Verificación
 

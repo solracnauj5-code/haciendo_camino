@@ -3,22 +3,41 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
-const { createUser, updateUserPassword } = require("../auth-utils");
+const { hashPassword } = require("../auth-utils");
 const { createAppServer } = require("../server");
+const { createStore } = require("../data-store");
 
 let dataDir;
 let server;
 let baseUrl;
+let store;
 let driver;
 let secondDriver;
 let admin;
+let administrative;
+const testRemitoPhoto = "data:image/jpeg;base64,dGVzdC1yZW1pdG8=";
+const testCustomsExitPhoto = "data:image/jpeg;base64,dGVzdC1hZHVhbmE=";
 
 before(async () => {
-  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "bitacora-auth-test-"));
-  driver = await createUser(path.join(dataDir, "users.json"), "chofer01", "Clave-segura-123", "driver");
-  secondDriver = await createUser(path.join(dataDir, "users.json"), "chofer02", "Otra-clave-456", "driver");
-  admin = await createUser(path.join(dataDir, "users.json"), "admin01", "Admin-seguro-456", "admin");
-  server = createAppServer({ dataDir, cookieSecure: false });
+  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "bitacora-trip-test-"));
+  store = createStore({ dataDir });
+  driver = await store.createUser({
+    fullName: "Juan Pérez", username: "jperez", passwordHash: await hashPassword("clave-chofer-123"),
+    role: "CHOFER", active: true
+  });
+  secondDriver = await store.createUser({
+    fullName: "Ana Chofer", username: "achofer", passwordHash: await hashPassword("clave-chofer-456"),
+    role: "CHOFER", active: true
+  });
+  admin = await store.createUser({
+    fullName: "Admin Uno", username: "admin01", passwordHash: await hashPassword("clave-admin-123"),
+    role: "ADMIN", active: true
+  });
+  administrative = await store.createUser({
+    fullName: "María Administración", username: "maria", passwordHash: await hashPassword("clave-admin-456"),
+    role: "ADMINISTRATIVA", active: true
+  });
+  server = createAppServer({ dataDir, cookieSecure: false, sessionSecret: "test-session-secret" });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
@@ -30,8 +49,7 @@ after(async () => {
 
 async function request(pathname, options = {}) {
   const headers = { origin: baseUrl, ...options.headers };
-  const response = await fetch(`${baseUrl}${pathname}`, { ...options, headers });
-  return response;
+  return fetch(`${baseUrl}${pathname}`, { ...options, headers });
 }
 
 async function login(username, password) {
@@ -43,67 +61,294 @@ async function login(username, password) {
   return { response, cookie: response.headers.get("set-cookie")?.split(";")[0] };
 }
 
-test("protects reports with company-issued accounts and enforces ownership", async () => {
-  const unauthorized = await request("/api/reports");
-  assert.equal(unauthorized.status, 401);
+test("allows blob image previews in the content security policy", async () => {
+  const response = await request("/");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-security-policy"), /img-src 'self' data: blob:/);
+});
 
-  const badLogin = await login("chofer01", "incorrecta");
-  assert.equal(badLogin.response.status, 401);
+function tripInput() {
+  return {
+    date: "2026-11-20",
+    client: "Cliente de prueba",
+    dispatchNumber: "PE-123",
+    origin: "Depósito central",
+    destination: "Av. San Martín 123",
+    remito: "R-25",
+    packageCount: 6,
+    weightKg: 12.5,
+    emptyReturn: false,
+    remitoPhoto: testRemitoPhoto,
+    customsExitPhoto: testCustomsExitPhoto,
+    notes: "Entrega completa"
+  };
+}
 
-  const signedIn = await login("chofer01", "Clave-segura-123");
+test("chofer creates and owns a draft, then submits it for billing", async () => {
+  const signedIn = await login("jperez", "clave-chofer-123");
   assert.equal(signedIn.response.status, 200);
   assert.ok(signedIn.cookie);
   const session = await request("/api/session", { headers: { cookie: signedIn.cookie } });
-  assert.deepEqual((await session.json()).user, { id: driver.id, username: driver.username, role: "driver" });
+  assert.deepEqual((await session.json()).user, {
+    id: driver.id,
+    fullName: driver.fullName,
+    username: driver.username,
+    role: "CHOFER",
+    active: true,
+    createdAt: driver.createdAt,
+    updatedAt: driver.updatedAt
+  });
 
-  const saved = await request("/api/reports", {
+  const created = await request("/api/trips", {
     method: "POST",
     headers: { cookie: signedIn.cookie, "content-type": "application/json" },
-    body: JSON.stringify({
-      date: "2026-11-20",
-      driver: "Chofer de prueba",
-      unitType: "Camión",
-      plate: "AA 123 BB",
-      remitos: [{ number: "R-1", destination: "", status: "Entregado", note: "", photo: "" }],
-      expenses: [],
-      notes: ""
-    })
+    body: JSON.stringify(tripInput())
   });
-  assert.equal(saved.status, 201);
-  const { report } = await saved.json();
-  assert.equal(report.ownerId, driver.id);
+  assert.equal(created.status, 201);
+  const { trip } = await created.json();
+  assert.equal(trip.driverId, driver.id);
+  assert.equal(trip.status, "BORRADOR");
+  assert.equal(trip.invoiceAmount, null);
+  assert.equal(trip.dispatchNumber, "PE-123");
+  assert.equal(trip.packageCount, 6);
+  assert.equal(trip.weightKg, 12.5);
+  assert.equal(trip.emptyReturn, false);
+  assert.equal(trip.hasRemitoPhoto, true);
+  assert.equal(trip.hasCustomsExitPhoto, true);
+  assert.equal(Object.hasOwn(trip, "remitoPhoto"), false);
+  const ownTrips = await request("/api/trips", { headers: { cookie: signedIn.cookie } });
+  const listedTrip = (await ownTrips.json()).trips.find((item) => item.id === trip.id);
+  assert.equal(listedTrip.hasRemitoPhoto, true);
+  assert.equal(listedTrip.hasCustomsExitPhoto, true);
+  assert.equal(Object.hasOwn(listedTrip, "remitoPhoto"), false);
+  const image = await request(`/api/trips/${trip.id}/photos/remito`, { headers: { cookie: signedIn.cookie } });
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/jpeg");
+  assert.equal(Buffer.from(await image.arrayBuffer()).toString("utf8"), "test-remito");
+  const customsExitImage = await request(`/api/trips/${trip.id}/photos/customs-exit`, { headers: { cookie: signedIn.cookie } });
+  assert.equal(Buffer.from(await customsExitImage.arrayBuffer()).toString("utf8"), "test-aduana");
 
-  const secondLogin = await login("chofer02", "Otra-clave-456");
-  const otherReports = await request("/api/reports", { headers: { cookie: secondLogin.cookie } });
-  assert.deepEqual((await otherReports.json()).reports, []);
-  const deniedDelete = await request(`/api/reports/${report.id}`, {
-    method: "DELETE",
-    headers: { cookie: secondLogin.cookie }
+  const secondLogin = await login("achofer", "clave-chofer-456");
+  const otherTrips = await request("/api/trips", { headers: { cookie: secondLogin.cookie } });
+  assert.deepEqual((await otherTrips.json()).trips, []);
+  const deniedPhoto = await request(`/api/trips/${trip.id}/photos/remito`, { headers: { cookie: secondLogin.cookie } });
+  assert.equal(deniedPhoto.status, 403);
+  const deniedEdit = await request(`/api/trips/${trip.id}`, {
+    method: "PUT",
+    headers: { cookie: secondLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify(tripInput())
   });
-  assert.equal(deniedDelete.status, 403);
+  assert.equal(deniedEdit.status, 403);
 
-  const adminLogin = await login("admin01", "Admin-seguro-456");
-  const adminReports = await request("/api/reports", { headers: { cookie: adminLogin.cookie } });
-  assert.equal((await adminReports.json()).reports.length, 1);
-
-  const crossOrigin = await request("/api/reports", {
+  const submitted = await request(`/api/trips/${trip.id}/submit`, {
     method: "POST",
-    headers: { cookie: signedIn.cookie, origin: "https://example.invalid", "content-type": "application/json" },
-    body: JSON.stringify({})
-  });
-  assert.equal(crossOrigin.status, 403);
-
-  const ownReports = await request("/api/reports", { headers: { cookie: signedIn.cookie } });
-  assert.equal((await ownReports.json()).reports.length, 1);
-  const deleted = await request(`/api/reports/${report.id}`, {
-    method: "DELETE",
     headers: { cookie: signedIn.cookie }
   });
-  assert.equal(deleted.status, 200);
+  assert.equal((await submitted.json()).trip.status, "PENDIENTE_FACTURACION");
+  const { remitoPhoto, customsExitPhoto, ...tripChanges } = tripInput();
+  const updatedWhileOpen = await request(`/api/trips/${trip.id}`, {
+    method: "PUT",
+    headers: { cookie: signedIn.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripChanges, notes: "Dato agregado por el chofer" })
+  });
+  assert.equal((await updatedWhileOpen.json()).trip.notes, "Dato agregado por el chofer");
+  const retainedPhoto = await request(`/api/trips/${trip.id}/photos/remito`, { headers: { cookie: signedIn.cookie } });
+  assert.equal(Buffer.from(await retainedPhoto.arrayBuffer()).toString("utf8"), "test-remito");
+  const adminLogin = await login("admin01", "clave-admin-123");
+  const audit = await request("/api/audit", { headers: { cookie: adminLogin.cookie } });
+  const photoAudit = (await audit.json()).entries.find((entry) => entry.entityType === "trip" && entry.recordId === String(trip.id));
+  assert.equal(photoAudit.newValue.hasRemitoPhoto, true);
+  assert.equal(photoAudit.newValue.hasCustomsExitPhoto, true);
+  assert.equal(JSON.stringify(photoAudit).includes(testRemitoPhoto), false);
+  assert.equal(JSON.stringify(photoAudit).includes(testCustomsExitPhoto), false);
+  const cannotSubmitTwice = await request(`/api/trips/${trip.id}/submit`, {
+    method: "POST",
+    headers: { cookie: signedIn.cookie }
+  });
+  assert.equal(cannotSubmitTwice.status, 409);
 
-  await updateUserPassword(path.join(dataDir, "users.json"), secondDriver.username, "Clave-nueva-7890");
-  const staleSession = await request("/api/session", { headers: { cookie: secondLogin.cookie } });
-  assert.deepEqual(await staleSession.json(), { authenticated: false });
-  assert.equal((await login("chofer02", "Otra-clave-456")).response.status, 401);
-  assert.equal((await login("chofer02", "Clave-nueva-7890")).response.status, 200);
+  const deniedBilling = await request(`/api/trips/${trip.id}/billing`, {
+    method: "PUT",
+    headers: { cookie: signedIn.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ invoiceAmount: 12500, invoiceDate: "2026-11-22", adminNotes: "" })
+  });
+  assert.equal(deniedBilling.status, 403);
+});
+
+test("administration bills, closes and reopens with an audit trail", async () => {
+  const driverLogin = await login("jperez", "clave-chofer-123");
+  const adminLogin = await login("admin01", "clave-admin-123");
+  const administrativeLogin = await login("maria", "clave-admin-456");
+  const created = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify(tripInput())
+  });
+  const { trip } = await created.json();
+  await request(`/api/trips/${trip.id}/submit`, { method: "POST", headers: { cookie: driverLogin.cookie } });
+
+  const closeWithoutBilling = await request(`/api/trips/${trip.id}/close`, {
+    method: "POST",
+    headers: { cookie: administrativeLogin.cookie }
+  });
+  assert.equal(closeWithoutBilling.status, 409);
+
+  const billed = await request(`/api/trips/${trip.id}/billing`, {
+    method: "PUT",
+    headers: { cookie: administrativeLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ invoiceAmount: 12500.5, invoiceDate: "2026-11-22", adminNotes: "Factura A-77" })
+  });
+  assert.equal(billed.status, 200);
+  assert.equal((await billed.json()).trip.status, "FACTURADO");
+
+  const closed = await request(`/api/trips/${trip.id}/close`, {
+    method: "POST",
+    headers: { cookie: administrativeLogin.cookie }
+  });
+  assert.equal((await closed.json()).trip.status, "CERRADO");
+
+  const blockedUpdate = await request(`/api/trips/${trip.id}`, {
+    method: "PUT",
+    headers: { cookie: administrativeLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripInput(), client: "Cambio no permitido" })
+  });
+  assert.equal(blockedUpdate.status, 409);
+
+  const deniedReopen = await request(`/api/trips/${trip.id}/reopen`, {
+    method: "POST",
+    headers: { cookie: administrativeLogin.cookie }
+  });
+  assert.equal(deniedReopen.status, 403);
+
+  const reopened = await request(`/api/trips/${trip.id}/reopen`, {
+    method: "POST",
+    headers: { cookie: adminLogin.cookie }
+  });
+  assert.equal((await reopened.json()).trip.status, "REABIERTO");
+
+  const audit = await request("/api/audit", { headers: { cookie: adminLogin.cookie } });
+  assert.equal(audit.status, 200);
+  const actions = (await audit.json()).entries.filter((entry) => entry.entityType === "trip" && entry.recordId === String(trip.id)).map((entry) => entry.action);
+  assert.deepEqual(actions.slice(0, 5), ["TRIP_REOPENED", "TRIP_CLOSED", "BILLING_UPDATED", "TRIP_SUBMITTED", "TRIP_CREATED"]);
+
+  const deniedAudit = await request("/api/audit", { headers: { cookie: administrativeLogin.cookie } });
+  assert.equal(deniedAudit.status, 403);
+});
+
+test("a draft cannot be sent to billing until both supporting photos are present", async () => {
+  const driverLogin = await login("jperez", "clave-chofer-123");
+  const { remitoPhoto, customsExitPhoto, ...tripWithoutPhotos } = tripInput();
+  const created = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify(tripWithoutPhotos)
+  });
+  assert.equal(created.status, 201);
+  const { trip } = await created.json();
+
+  const submitted = await request(`/api/trips/${trip.id}/submit`, {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie }
+  });
+  assert.equal(submitted.status, 409);
+
+  const savedPhotos = await request(`/api/trips/${trip.id}`, {
+    method: "PUT",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripWithoutPhotos, remitoPhoto, customsExitPhoto })
+  });
+  assert.equal(savedPhotos.status, 200);
+  const submittedWithPhotos = await request(`/api/trips/${trip.id}/submit`, {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie }
+  });
+  assert.equal((await submittedWithPhotos.json()).trip.status, "PENDIENTE_FACTURACION");
+});
+
+test("admin manages users, inactive accounts cannot log in, and password reset revokes sessions", async () => {
+  const adminLogin = await login("admin01", "clave-admin-123");
+  const invalidActive = await request("/api/users", {
+    method: "POST",
+    headers: { cookie: adminLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Usuario inválido", username: "invalid", password: "clave-invalida-123",
+      role: "CHOFER", active: "false"
+    })
+  });
+  assert.equal(invalidActive.status, 400);
+  const created = await request("/api/users", {
+    method: "POST",
+    headers: { cookie: adminLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Nuevo Chofer", username: "nuevo", password: "clave-nueva-123",
+      role: "CHOFER", active: true
+    })
+  });
+  assert.equal(created.status, 201);
+  const newUser = (await created.json()).user;
+  assert.equal(newUser.role, "CHOFER");
+  assert.equal(Object.hasOwn(newUser, "passwordHash"), false);
+
+  const signedIn = await login("nuevo", "clave-nueva-123");
+  assert.equal(signedIn.response.status, 200);
+  const oldDriverSession = await login("jperez", "clave-chofer-123");
+  const deactivated = await request(`/api/users/${newUser.id}`, {
+    method: "PATCH",
+    headers: { cookie: adminLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ active: false, fullName: newUser.fullName, username: newUser.username, role: newUser.role })
+  });
+  assert.equal(deactivated.status, 200);
+  assert.deepEqual(await (await request("/api/session", { headers: { cookie: signedIn.cookie } })).json(), { authenticated: false });
+  assert.equal((await login("nuevo", "clave-nueva-123")).response.status, 401);
+
+  const passwordReset = await request("/api/users/password", {
+    method: "POST",
+    headers: { cookie: adminLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ username: "jperez", password: "clave-chofer-nueva" })
+  });
+  assert.equal(passwordReset.status, 200);
+  assert.deepEqual(await (await request("/api/session", { headers: { cookie: oldDriverSession.cookie } })).json(), { authenticated: false });
+  assert.equal((await login("jperez", "clave-chofer-nueva")).response.status, 200);
+});
+
+test("validates journey fields and photos, rejects cross-origin writes, and retains legacy admin access", async () => {
+  const driverLogin = await login("jperez", "clave-chofer-nueva");
+  const invalid = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripInput(), date: "2026-02-31" })
+  });
+  assert.equal(invalid.status, 400);
+  const crossOrigin = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, origin: "https://example.invalid", "content-type": "application/json" },
+    body: JSON.stringify(tripInput())
+  });
+  assert.equal(crossOrigin.status, 403);
+  const invalidPhoto = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripInput(), remitoPhoto: "data:image/png;base64,AAAA" })
+  });
+  assert.equal(invalidPhoto.status, 400);
+  const invalidPackageCount = await request("/api/trips", {
+    method: "POST",
+    headers: { cookie: driverLogin.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...tripInput(), packageCount: 0 })
+  });
+  assert.equal(invalidPackageCount.status, 400);
+
+  const legacyDir = await fs.mkdtemp(path.join(os.tmpdir(), "bitacora-legacy-users-"));
+  try {
+    await fs.writeFile(path.join(legacyDir, "users.json"), JSON.stringify([{
+      id: "legacy-id", username: "admin-old", role: "admin", active: true,
+      passwordHash: await hashPassword("legacy-pass-123")
+    }]));
+    const legacyStore = createStore({ dataDir: legacyDir });
+    const imported = await legacyStore.findUserByUsername("admin-old");
+    assert.equal(imported.role, "ADMIN");
+    assert.equal(imported.fullName, "admin-old");
+  } finally {
+    await fs.rm(legacyDir, { recursive: true, force: true });
+  }
 });

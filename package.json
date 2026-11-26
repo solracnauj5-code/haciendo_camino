@@ -3,10 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "description": "Registro interno de remitos y gastos de transporte",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
+    "db:migrate": "node scripts/migrate.js",
     "user:create": "node scripts/manage-user.js create",
     "user:reset": "node scripts/manage-user.js reset",
     "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
   }
 }

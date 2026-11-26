@@ -29,168 +29,121 @@
       <p class="eyebrow">ACCESO INTERNO</p>
       <h1>Ingresá a tu cuenta</h1>
       <p class="login-copy">Usá el usuario y la contraseña que te asignó la empresa.</p>
-      <label class="field">
-        <span>Usuario</span>
-        <input name="username" type="text" autocomplete="username" required autofocus>
-      </label>
-      <label class="field">
-        <span>Contraseña</span>
-        <input name="password" type="password" autocomplete="current-password" required>
-      </label>
+      <label class="field"><span>Usuario</span><input name="username" type="text" autocomplete="username" required autofocus></label>
+      <label class="field"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" required></label>
       <p id="login-error" class="login-error" role="alert" hidden></p>
       <button id="login-button" class="primary-button login-submit" type="submit">Iniciar sesión</button>
-      <p class="login-footnote">Si no tenés acceso o necesitás restablecer la contraseña, contactá a administración.</p>
+      <p class="login-footnote">Si necesitás acceso o un cambio de contraseña, contactá a administración.</p>
     </form>
   </section>
 
   <main id="app-shell" class="page" hidden>
     <section class="intro">
       <div>
-        <p class="eyebrow">OPERACIONES · REGISTRO DIARIO</p>
-        <h1>Reporte de viaje</h1>
-        <p class="intro-copy">Cargá el trabajo de cada unidad y guardá fotos de remitos o comprobantes.</p>
+        <p class="eyebrow">OPERACIONES · SEGUIMIENTO DE VIAJES</p>
+        <h1 id="welcome-title">Viajes y jornadas</h1>
+        <p class="intro-copy">Registro, facturación y cierre en un solo lugar.</p>
       </div>
-      <div class="today-card">
-        <span class="today-icon" aria-hidden="true">▦</span>
-        <span><strong id="today-label"></strong><small>Jornada de trabajo</small></span>
-      </div>
+      <div class="today-card"><span class="today-icon" aria-hidden="true">▦</span><span><strong id="today-label"></strong><small>Jornada de trabajo</small></span></div>
     </section>
 
     <nav class="tabs" aria-label="Secciones">
-      <button class="tab active" type="button" data-view="new-report">Nuevo reporte</button>
-      <button class="tab" type="button" data-view="history">Historial <span id="report-count" class="count-badge">0</span></button>
+      <button class="tab active" type="button" data-view="dashboard">Resumen</button>
+      <button class="tab" type="button" data-view="trips">Viajes <span id="trip-count" class="count-badge">0</span></button>
+      <button id="users-tab" class="tab" type="button" data-view="users" hidden>Usuarios</button>
+      <button id="audit-tab" class="tab" type="button" data-view="audit" hidden>Auditoría</button>
     </nav>
 
-    <section id="new-report" class="view active">
-      <form id="report-form">
-        <section class="panel">
-          <div class="panel-heading">
-            <span class="step-number">01</span>
-            <div><h2>Datos de la jornada</h2><p>Identificá quién trabajó y con qué unidad.</p></div>
-          </div>
-          <div class="form-grid">
-            <label class="field">
-              <span>Fecha <b>*</b></span>
-              <input id="report-date" name="date" type="date" required>
-            </label>
-            <label class="field">
-              <span>Chofer <b>*</b></span>
-              <input name="driver" type="text" placeholder="Nombre y apellido" autocomplete="name" required>
-            </label>
-            <label class="field">
-              <span>Tipo de unidad <b>*</b></span>
-              <select name="unitType" required>
-                <option value="">Seleccionar tipo</option>
-                <option>Camión</option>
-                <option>Utilitario mediano</option>
-                <option>Utilitario chico</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Patente <b>*</b></span>
-              <input name="plate" type="text" placeholder="Ej. AB 123 CD" maxlength="12" required>
-            </label>
-            <label class="field">
-              <span>Odómetro inicial <small>(opcional)</small></span>
-              <input name="odoStart" type="number" min="0" step="1" placeholder="Km">
-            </label>
-            <label class="field">
-              <span>Odómetro final <small>(opcional)</small></span>
-              <input name="odoEnd" type="number" min="0" step="1" placeholder="Km">
-            </label>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-heading">
-            <span class="step-number">02</span>
-            <div><h2>Remitos trabajados</h2><p>Registrá cada entrega y adjuntá una foto si hace falta.</p></div>
-          </div>
-          <div id="remitos-list" class="entries-list"></div>
-          <button class="add-button" type="button" id="add-remito"><span>＋</span> Agregar remito</button>
-        </section>
-
-        <section class="panel">
-          <div class="panel-heading">
-            <span class="step-number">03</span>
-            <div><h2>Gastos extras</h2><p>Cargá gastos de la jornada y guardá el comprobante.</p></div>
-          </div>
-          <div id="expenses-list" class="entries-list"></div>
-          <button class="add-button" type="button" id="add-expense"><span>＋</span> Agregar gasto</button>
-        </section>
-
-        <label class="field notes-field">
-          <span>Observaciones de la jornada <small>(opcional)</small></span>
-          <textarea name="notes" rows="3" placeholder="Demoras, novedades o comentarios para administración"></textarea>
-        </label>
-
-        <div class="form-footer">
-          <p><span class="required-mark">*</span> Campos obligatorios. Los reportes se guardan en el servidor de la empresa.</p>
-          <button class="primary-button" type="submit"><span aria-hidden="true">✓</span> Guardar reporte</button>
-        </div>
-      </form>
+    <section id="dashboard" class="view active">
+      <div class="history-heading">
+        <div><h2 id="dashboard-title">Resumen de actividad</h2><p id="dashboard-description"></p></div>
+        <button id="export-button" class="secondary-button" type="button" hidden>↓ <span>Exportar CSV</span></button>
+      </div>
+      <div class="period-filter">
+        <label class="date-filter"><span>Desde</span><input id="period-from" type="date"></label>
+        <label class="date-filter"><span>Hasta</span><input id="period-to" type="date"></label>
+      </div>
+      <div id="dashboard-stats" class="stats-grid"></div>
     </section>
 
-    <section id="history" class="view">
-      <div class="history-heading">
-        <div><h2>Reportes guardados</h2><p>Consultá o exportá las jornadas disponibles para tu cuenta.</p></div>
-        <button id="export-button" class="secondary-button" type="button">↓ <span>Exportar CSV</span></button>
+    <section id="trips" class="view">
+      <section id="create-trip-panel" class="panel" hidden>
+        <div class="panel-heading"><span class="step-number">01</span><div><h2>Registrar viaje</h2><p>Guardalo como borrador y adjuntá ambas fotos antes de enviarlo a facturación.</p></div></div>
+        <form id="trip-create-form">
+          <div class="form-grid">
+            <label class="field"><span>Fecha de carga <b>*</b></span><input name="date" type="date" required></label>
+            <label class="field"><span>Cliente <b>*</b></span><input name="client" type="text" maxlength="160" required></label>
+            <label class="field"><span>Número de despacho o permiso de embarque <small>(si corresponde)</small></span><input name="dispatchNumber" type="text" maxlength="100"></label>
+            <label class="field"><span>Lugar de carga <b>*</b></span><input name="origin" type="text" maxlength="250" required></label>
+            <label class="field"><span>Lugar de entrega <b>*</b></span><input name="destination" type="text" maxlength="250" required></label>
+            <label class="field"><span>Cantidad de bultos <b>*</b></span><input name="packageCount" type="number" min="1" max="100000" step="1" required></label>
+            <label class="field"><span>Peso (kg) <b>*</b></span><input name="weightKg" type="number" min="0.01" max="9999999999.99" step="0.01" required></label>
+            <label class="field"><span>Devolución de vacío <small>(si corresponde)</small> <b>*</b></span><select name="emptyReturn" required><option value="">Seleccionar</option><option value="false">No corresponde</option><option value="true">Sí, corresponde</option></select></label>
+            <label class="field field-wide"><span>Observaciones</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>
+          </div>
+          <div class="photo-fields">
+            <div class="photo-row trip-photo-row">
+              <label class="photo-button"><span aria-hidden="true">▧</span> Foto del remito<input class="trip-photo-input" data-photo-input="remitoPhoto" type="file" accept="image/*" capture="environment"></label>
+              <span class="photo-hint">En celular podés tomarla con la cámara.</span>
+              <img class="trip-photo-preview" data-photo-preview="remitoPhoto" alt="Vista previa del remito" hidden>
+              <button class="remove-photo-button" data-photo-remove="remitoPhoto" type="button" hidden>Quitar foto</button>
+            </div>
+            <div class="photo-row trip-photo-row">
+              <label class="photo-button"><span aria-hidden="true">▧</span> Foto de salida de aduana<input class="trip-photo-input" data-photo-input="customsExitPhoto" type="file" accept="image/*" capture="environment"></label>
+              <span class="photo-hint">En celular podés tomarla con la cámara.</span>
+              <img class="trip-photo-preview" data-photo-preview="customsExitPhoto" alt="Vista previa de la salida de aduana" hidden>
+              <button class="remove-photo-button" data-photo-remove="customsExitPhoto" type="button" hidden>Quitar foto</button>
+            </div>
+          </div>
+          <section class="billing-panel billing-readonly" aria-label="Facturación">
+            <h3>Facturación</h3>
+            <p>La completa Administración cuando el viaje esté pendiente de facturación.</p>
+            <div class="form-grid">
+              <label class="field"><span>Importe facturado (ARS)</span><input type="number" placeholder="A cargo de Administración" disabled></label>
+              <label class="field"><span>Fecha de facturación</span><input type="date" disabled></label>
+              <label class="field field-wide"><span>Observaciones administrativas</span><textarea rows="2" disabled></textarea></label>
+            </div>
+          </section>
+          <div class="form-footer"><p>El viaje se guardará en estado <strong>Borrador</strong>.</p><button class="primary-button" type="submit">Guardar viaje</button></div>
+        </form>
+      </section>
+      <div class="history-heading trips-heading">
+        <div><h2>Seguimiento de viajes</h2><p>Consultá el estado y realizá las acciones permitidas para tu rol.</p></div>
+        <button id="trips-export-button" class="secondary-button" type="button" hidden>↓ <span>Exportar CSV</span></button>
       </div>
-      <div class="filter-row">
-        <label class="search-field"><span aria-hidden="true">⌕</span><input id="history-search" type="search" placeholder="Buscar por chofer o patente"></label>
-        <label class="date-filter"><span>Desde</span><input id="filter-from" type="date"></label>
-        <label class="date-filter"><span>Hasta</span><input id="filter-to" type="date"></label>
-      </div>
-      <div id="history-list" class="history-list"></div>
+      <label class="search-field trip-search"><span aria-hidden="true">⌕</span><input id="trip-search" type="search" placeholder="Buscar por chofer, cliente, remito o destino"></label>
+      <div id="trip-list" class="trip-list"></div>
+    </section>
+
+    <section id="users" class="view">
+      <div class="history-heading"><div><h2 id="users-title">Administración de usuarios</h2><p id="users-description">Creá cuentas, asigná roles y desactivá accesos.</p></div></div>
+      <section id="user-create-panel" class="panel">
+        <div class="panel-heading"><span class="step-number">01</span><div><h2>Crear usuario</h2><p>La contraseña debe tener al menos 8 caracteres.</p></div></div>
+        <form id="user-create-form" class="form-grid">
+          <label class="field"><span>Nombre completo <b>*</b></span><input name="fullName" type="text" maxlength="120" required></label>
+          <label class="field"><span>Usuario <b>*</b></span><input name="username" type="text" minlength="3" maxlength="32" required></label>
+          <label class="field"><span>Contraseña inicial <b>*</b></span><input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password" required></label>
+          <label class="field"><span>Rol <b>*</b></span><select name="role" required><option value="CHOFER">Chofer</option><option value="ADMINISTRATIVA">Administrativa</option><option value="ADMIN">Admin</option></select></label>
+          <div class="field-wide"><button class="primary-button" type="submit">Crear usuario</button></div>
+        </form>
+      </section>
+      <section id="user-password-panel" class="panel" hidden>
+        <div class="panel-heading"><span class="step-number">02</span><div><h2>Cambiar contraseña</h2><p>La administrativa puede asignar manualmente una nueva contraseña.</p></div></div>
+        <form id="user-password-form" class="form-grid">
+          <label class="field"><span>Usuario <b>*</b></span><input name="username" type="text" minlength="3" maxlength="32" required></label>
+          <label class="field"><span>Nueva contraseña <b>*</b></span><input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password" required></label>
+          <div class="field-wide"><button class="primary-button" type="submit">Actualizar contraseña</button></div>
+        </form>
+      </section>
+      <div id="user-list" class="user-list"></div>
+    </section>
+
+    <section id="audit" class="view">
+      <div class="history-heading"><div><h2>Auditoría</h2><p>Historial de cambios de viajes y usuarios.</p></div></div>
+      <div id="audit-list" class="audit-list"></div>
     </section>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-  <template id="remito-template">
-    <article class="entry-card remito-entry">
-      <div class="entry-topline"><span class="entry-label">REMITO</span><button class="remove-button" type="button" aria-label="Quitar remito">Quitar</button></div>
-      <div class="entry-grid">
-        <label class="field"><span>Número de remito <b>*</b></span><input data-field="number" type="text" placeholder="N.º de remito"></label>
-        <label class="field"><span>Cliente / destino</span><input data-field="destination" type="text" placeholder="Nombre del cliente o localidad"></label>
-        <label class="field"><span>Estado <b>*</b></span><select data-field="status"><option value="Entregado">Entregado</option><option value="Pendiente">Pendiente</option><option value="Con incidencia">Con incidencia</option></select></label>
-        <label class="field"><span>Observación</span><input data-field="note" type="text" placeholder="Detalle breve"></label>
-      </div>
-      <div class="photo-row">
-        <label class="photo-button"><span aria-hidden="true">▧</span> Adjuntar foto<input data-field="photo" type="file" accept="image/*" capture="environment"></label>
-        <span class="photo-hint">Remito firmado o evidencia de entrega</span>
-        <img class="photo-preview" alt="Vista previa del remito" hidden>
-      </div>
-    </article>
-  </template>
-
-  <template id="expense-template">
-    <article class="entry-card expense-entry">
-      <div class="entry-topline"><span class="entry-label">GASTO</span><button class="remove-button" type="button" aria-label="Quitar gasto">Quitar</button></div>
-      <div class="entry-grid">
-        <label class="field"><span>Concepto <b>*</b></span><select data-field="category"><option value="">Seleccionar concepto</option><option>Combustible</option><option>Peaje</option><option>Estacionamiento</option><option>Comida</option><option>Reparación</option><option>Otro</option></select></label>
-        <label class="field"><span>Importe (ARS) <b>*</b></span><input data-field="amount" type="number" min="0.01" step="0.01" placeholder="$ 0,00"></label>
-        <label class="field field-wide"><span>Detalle</span><input data-field="detail" type="text" placeholder="Descripción adicional"></label>
-      </div>
-      <div class="photo-row">
-        <label class="photo-button"><span aria-hidden="true">▧</span> Foto del comprobante<input data-field="photo" type="file" accept="image/*" capture="environment"></label>
-        <span class="photo-hint">Ticket o comprobante del gasto</span>
-        <img class="photo-preview" alt="Vista previa del comprobante" hidden>
-      </div>
-    </article>
-  </template>
-
-  <template id="report-template">
-    <article class="report-card">
-      <button class="report-summary" type="button" aria-expanded="false">
-        <span class="report-date-block"><strong data-report-date></strong><small data-report-weekday></small></span>
-        <span class="report-main"><strong data-report-driver></strong><small data-report-unit></small></span>
-        <span class="report-stats"><strong data-report-remitos></strong><small>remitos</small></span>
-        <span class="report-total"><strong data-report-total></strong><small>gastos</small></span>
-        <span class="chevron" aria-hidden="true">⌄</span>
-      </button>
-      <div class="report-details" hidden></div>
-    </article>
-  </template>
 </body>
 </html>

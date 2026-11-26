@@ -1,5 +1,5 @@
-const path = require("node:path");
-const { createUser, updateUserPassword } = require("../auth-utils");
+const { hashPassword } = require("../auth-utils");
+const { createStore } = require("../data-store");
 
 function readHidden(prompt) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -48,20 +48,35 @@ function readHidden(prompt) {
 }
 
 async function main() {
-  const [, , action, username, role = "driver"] = process.argv;
+  const [, , action, username, requestedRole = "ADMIN"] = process.argv;
+  const role = requestedRole.toUpperCase();
   if (!["create", "reset"].includes(action) || !username ||
-      (action === "create" && !["driver", "admin"].includes(role))) {
-    throw new Error("Uso: npm run user:create -- <usuario> [driver|admin] | npm run user:reset -- <usuario>");
+      (action === "create" && !["ADMIN", "ADMINISTRATIVA", "CHOFER"].includes(role))) {
+    throw new Error("Uso: npm run user:create -- <usuario> [ADMIN|ADMINISTRATIVA|CHOFER] | npm run user:reset -- <usuario>");
   }
+  if (!/^[a-z0-9._-]{3,32}$/i.test(username.trim())) throw new Error("El usuario debe tener entre 3 y 32 caracteres válidos.");
 
-  const password = await readHidden("Contraseña (mínimo 12 caracteres): ");
+  const password = await readHidden("Contraseña (mínimo 8 caracteres): ");
   const confirmation = await readHidden("Repetí la contraseña: ");
   if (password !== confirmation) throw new Error("Las contraseñas no coinciden.");
+  if (password.length < 8 || password.length > 256) throw new Error("La contraseña debe tener entre 8 y 256 caracteres.");
 
-  const usersPath = path.join(__dirname, "..", "data", "users.json");
+  const store = createStore();
+  const normalizedUsername = username.trim().toLowerCase();
+  const passwordHash = await hashPassword(password);
   const user = action === "create"
-    ? await createUser(usersPath, username, password, role)
-    : await updateUserPassword(usersPath, username, password);
+    ? await store.createUser({
+      fullName: normalizedUsername,
+      username: normalizedUsername,
+      passwordHash,
+      role,
+      active: true
+    }, null)
+    : await (async () => {
+      const current = await store.findUserByUsername(normalizedUsername);
+      if (!current) throw new Error(`No existe el usuario "${normalizedUsername}".`);
+      return store.updateUser(current.id, null, () => ({ passwordHash }), "USER_PASSWORD_CHANGED");
+    })();
   const actionMessage = action === "create" ? "Cuenta creada" : "Contraseña actualizada";
   console.log(`${actionMessage}: ${user.username} (${user.role}). Entregá la contraseña al usuario por un canal seguro.`);
 }
