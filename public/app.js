@@ -55,7 +55,7 @@ async function apiRequest(url, options = {}) {
   }
   if (!response.ok) {
     if (response.status === 401 && url !== "/api/login") showLogin("Tu sesión venció. Iniciá sesión nuevamente.");
-    throw new Error(payload.error || "No se pudo completar la operación.");
+    throw new Error(payload.error || `No se pudo completar la operación (HTTP ${response.status}).`);
   }
   return payload;
 }
