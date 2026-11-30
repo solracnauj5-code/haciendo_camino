@@ -38,24 +38,10 @@ button { cursor: pointer; }
   color: #fff;
   display: flex;
   align-items: center;
-  gap: 11px;
-  font: 800 17px "Segoe UI", Arial, sans-serif;
-  letter-spacing: -.4px;
   text-decoration: none;
 }
 
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  color: var(--green-dark);
-  background: #d6e8df;
-  border-radius: 10px;
-  font-size: 19px;
-}
-
-.brand-light { color: #b6c8c0; font-weight: 500; }
+.brand-logo { display: block; width: auto; height: 50px; padding: 3px 6px; border-radius: 5px; background: #f8f7f1; }
 .private-label { display: flex; align-items: center; gap: 8px; color: #c4d2cc; font-size: 12px; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #8ed3a8; }
 
@@ -171,7 +157,7 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
 .logout-button:hover { color: #fff; }
 .login-page { display: grid; min-height: calc(100vh - 70px); place-items: center; padding: 36px 18px; }
 .login-card { width: min(100%, 390px); padding: 32px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 15px 40px #1a3b2e0d; }
-.login-mark { width: 43px; height: 43px; display: grid; place-items: center; margin-bottom: 24px; border-radius: 12px; color: var(--green-dark); background: #e2eee8; font: 800 22px "Segoe UI", Arial, sans-serif; }
+.login-logo { display: block; width: min(100%, 220px); height: auto; margin: 0 0 24px; }
 .login-card .eyebrow { margin-bottom: 8px; }
 .login-card h1 { margin-bottom: 8px; font-size: 25px; }
 .login-copy { margin-bottom: 23px; color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -250,7 +236,7 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
 
 @media (max-width: 650px) {
   .topbar { height: 60px; padding: 0 18px; }
-  .brand { font-size: 15px; }
+  .brand-logo { height: 43px; }
   .private-label { font-size: 10px; }
   .topbar-right { gap: 10px; }
   .account-area { gap: 8px; padding-left: 10px; }

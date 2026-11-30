@@ -88,6 +88,27 @@ test("serves the frontend entry and modules from the public directory", async ()
   assert.match(await photos.text(), /document\.querySelector/);
 });
 
+test("serves the Haciendo Camino logo, favicon, and install icons", async () => {
+  const paths = [
+    ["/logo-haciendo-camino.png", /^image\/png/],
+    ["/favicon.ico", /^image\/x-icon/],
+    ["/favicon-32x32.png", /^image\/png/],
+    ["/apple-touch-icon.png", /^image\/png/],
+    ["/icon-192.png", /^image\/png/],
+    ["/icon-512.png", /^image\/png/],
+    ["/manifest.webmanifest", /^application\/manifest\+json/]
+  ];
+  const responses = await Promise.all(paths.map(([pathname]) => request(pathname)));
+  for (let index = 0; index < paths.length; index += 1) {
+    assert.equal(responses[index].status, 200, paths[index][0]);
+    assert.match(responses[index].headers.get("content-type"), paths[index][1]);
+  }
+  const manifest = await responses[responses.length - 1].json();
+  assert.equal(manifest.name, "Transporte Haciendo Camino");
+  assert.ok(manifest.icons.some((icon) => icon.sizes === "192x192"));
+  assert.ok(manifest.icons.some((icon) => icon.sizes === "512x512"));
+});
+
 test("rewrites nested Vercel API routes to the shared handler", async () => {
   const config = JSON.parse(await fs.readFile(path.join(__dirname, "..", "vercel.json"), "utf8"));
   assert.deepEqual(config.rewrites, [{

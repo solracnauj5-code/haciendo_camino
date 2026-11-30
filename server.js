@@ -16,7 +16,14 @@ const STATIC_FILES = new Map([
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/trip-photos.js", ["trip-photos.js", "text/javascript; charset=utf-8"]],
-  ["/styles.css", ["styles.css", "text/css; charset=utf-8"]]
+  ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
+  ["/logo-haciendo-camino.png", ["logo-haciendo-camino.png", "image/png"]],
+  ["/favicon.ico", ["favicon.ico", "image/x-icon"]],
+  ["/favicon-32x32.png", ["favicon-32x32.png", "image/png"]],
+  ["/apple-touch-icon.png", ["apple-touch-icon.png", "image/png"]],
+  ["/icon-192.png", ["icon-192.png", "image/png"]],
+  ["/icon-512.png", ["icon-512.png", "image/png"]],
+  ["/manifest.webmanifest", ["manifest.webmanifest", "application/manifest+json; charset=utf-8"]]
 ]);
 
 class HttpError extends Error {
