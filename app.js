@@ -1,11 +1,16 @@
+import {
+  bindCameraDialog,
+  bindTripPhoto,
+  resetTripPhotos,
+  tripPhotoFields,
+  tripPhotoValues
+} from "./trip-photos.js";
+
 const form = document.querySelector("#trip-create-form");
 const loginForm = document.querySelector("#login-form");
 const toast = document.querySelector("#toast");
 const loginError = document.querySelector("#login-error");
 const tripList = document.querySelector("#trip-list");
-const MAX_PHOTO_SIZE = 1200;
-const MAX_PHOTO_CHARS = 1_500_000;
-const tripPhotoFields = ["remitoPhoto", "customsExitPhoto"];
 let toastTimer;
 let currentUser = null;
 let trips = [];
@@ -127,98 +132,7 @@ function tripFormValues(formElement) {
   values.packageCount = Number(values.packageCount);
   values.weightKg = Number(values.weightKg);
   values.emptyReturn = values.emptyReturn === "true";
-  for (const field of tripPhotoFields) {
-    const changedKey = `${field}Changed`;
-    if (formElement.dataset[changedKey] === "true") {
-      values[field] = formElement.dataset[field] || "";
-    } else {
-      delete values[field];
-    }
-  }
-  return values;
-}
-
-function resizePhoto(file) {
-  if (file.size > 20 * 1024 * 1024) {
-    return Promise.reject(new Error("La foto original supera los 20 MB."));
-  }
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const objectUrl = URL.createObjectURL(file);
-    image.onload = () => {
-      try {
-        for (const maxSize of [MAX_PHOTO_SIZE, 1000, 800, 600]) {
-          const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("No se pudo preparar la imagen.");
-          context.fillStyle = "#fff";
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          for (const quality of [0.72, 0.58, 0.44]) {
-            const photo = canvas.toDataURL("image/jpeg", quality);
-            if (photo.length <= MAX_PHOTO_CHARS) {
-              resolve(photo);
-              return;
-            }
-          }
-        }
-        throw new Error("No se pudo comprimir la foto al tamaño permitido.");
-      } catch (error) {
-        reject(error);
-      } finally {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("El archivo de imagen no es válido."));
-    };
-    image.src = objectUrl;
-  });
-}
-
-function bindTripPhoto(formElement, field) {
-  const input = formElement.querySelector(`[data-photo-input="${field}"]`);
-  const preview = formElement.querySelector(`[data-photo-preview="${field}"]`);
-  const removeButton = formElement.querySelector(`[data-photo-remove="${field}"]`);
-  input.addEventListener("change", async (event) => {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Elegí un archivo de imagen.", true);
-      input.value = "";
-      return;
-    }
-    const submitButton = formElement.querySelector('[type="submit"]');
-    formElement.querySelectorAll(".trip-photo-input").forEach((photoInput) => { photoInput.disabled = true; });
-    if (submitButton) submitButton.disabled = true;
-    try {
-      const photo = await resizePhoto(file);
-      formElement.dataset[field] = photo;
-      formElement.dataset[`${field}Changed`] = "true";
-      preview.src = photo;
-      preview.hidden = false;
-      removeButton.hidden = false;
-    } catch (error) {
-      console.error("No se pudo procesar la foto.", error);
-      showToast(error.message || "No se pudo procesar la foto.", true);
-      input.value = "";
-    } finally {
-      formElement.querySelectorAll(".trip-photo-input").forEach((photoInput) => { photoInput.disabled = false; });
-      if (submitButton) submitButton.disabled = false;
-    }
-  });
-  removeButton.addEventListener("click", () => {
-    formElement.dataset[field] = "";
-    formElement.dataset[`${field}Changed`] = "true";
-    input.value = "";
-    preview.removeAttribute("src");
-    preview.hidden = true;
-    removeButton.hidden = true;
-  });
+  return { ...values, ...tripPhotoValues(formElement) };
 }
 
 function selectedPeriod() {
@@ -316,14 +230,16 @@ function tripCardMarkup(trip) {
           </div>
           <div class="photo-fields">
             <div class="photo-row trip-photo-row">
-              <label class="photo-button"><span aria-hidden="true">▧</span> Foto del remito<input class="trip-photo-input" data-photo-input="remitoPhoto" type="file" accept="image/*" capture="environment"></label>
-              <span class="photo-hint">Reemplazá o quitá la foto cargada.</span>
+              <button class="secondary-button photo-camera-button" type="button" data-camera-open="remitoPhoto">Tomar foto del remito</button>
+              <label class="photo-button">Elegir foto existente<input class="trip-photo-input" data-photo-input="remitoPhoto" type="file" accept="image/*"></label>
+              <span class="photo-hint">La cámara se abre dentro de la app.</span>
               <img class="trip-photo-preview" data-photo-preview="remitoPhoto" alt="Vista previa del remito" ${trip.hasRemitoPhoto ? `src="/api/trips/${trip.id}/photos/remito"` : "hidden"}>
               <button class="remove-photo-button" data-photo-remove="remitoPhoto" type="button" ${trip.hasRemitoPhoto ? "" : "hidden"}>Quitar foto</button>
             </div>
             <div class="photo-row trip-photo-row">
-              <label class="photo-button"><span aria-hidden="true">▧</span> Foto de salida de aduana<input class="trip-photo-input" data-photo-input="customsExitPhoto" type="file" accept="image/*" capture="environment"></label>
-              <span class="photo-hint">Reemplazá o quitá la foto cargada.</span>
+              <button class="secondary-button photo-camera-button" type="button" data-camera-open="customsExitPhoto">Tomar foto de salida de aduana</button>
+              <label class="photo-button">Elegir foto existente<input class="trip-photo-input" data-photo-input="customsExitPhoto" type="file" accept="image/*"></label>
+              <span class="photo-hint">La cámara se abre dentro de la app.</span>
               <img class="trip-photo-preview" data-photo-preview="customsExitPhoto" alt="Vista previa de la salida de aduana" ${trip.hasCustomsExitPhoto ? `src="/api/trips/${trip.id}/photos/customs-exit"` : "hidden"}>
               <button class="remove-photo-button" data-photo-remove="customsExitPhoto" type="button" ${trip.hasCustomsExitPhoto ? "" : "hidden"}>Quitar foto</button>
             </div>
@@ -383,7 +299,7 @@ function bindTripCard(card, trip) {
 
   const editForm = card.querySelector("[data-trip-edit]");
   if (editForm) {
-    for (const field of tripPhotoFields) bindTripPhoto(editForm, field);
+    for (const field of tripPhotoFields) bindTripPhoto(editForm, field, showToast);
     editForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       try {
@@ -568,7 +484,8 @@ document.querySelector("#period-from").addEventListener("change", renderDashboar
 document.querySelector("#period-to").addEventListener("change", renderDashboard);
 document.querySelector("#export-button").addEventListener("click", exportCsv);
 document.querySelector("#trips-export-button").addEventListener("click", exportCsv);
-for (const field of tripPhotoFields) bindTripPhoto(form, field);
+bindCameraDialog(showToast);
+for (const field of tripPhotoFields) bindTripPhoto(form, field, showToast);
 
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -609,14 +526,7 @@ form.addEventListener("submit", async (event) => {
     await apiRequest("/api/trips", { method: "POST", body: JSON.stringify(tripFormValues(form)) });
     form.reset();
     form.elements.date.value = localDateString(new Date());
-    for (const field of tripPhotoFields) {
-      form.dataset[field] = "";
-      form.dataset[`${field}Changed`] = "false";
-      const preview = form.querySelector(`[data-photo-preview="${field}"]`);
-      preview.removeAttribute("src");
-      preview.hidden = true;
-      form.querySelector(`[data-photo-remove="${field}"]`).hidden = true;
-    }
+    resetTripPhotos(form);
     await refreshTrips();
     showToast("Viaje guardado como borrador.");
   } catch (error) {

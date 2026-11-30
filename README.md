@@ -11,7 +11,9 @@ Registro y seguimiento de viajes para una empresa pequeña. Requiere Node.js 20 
 
 Los choferes sólo ven sus viajes. Admin y administrativa pueden consultar todos los viajes; sólo Admin administra usuarios y consulta la auditoría. La administrativa también puede cambiar contraseñas manualmente.
 
-En celulares, ambos campos de foto sugieren abrir la cámara trasera y permiten usar la galería. El navegador puede solicitar permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
+En cada campo de foto, el chofer puede abrir la cámara en vivo desde la aplicación o elegir una imagen guardada como alternativa. El navegador solicita permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
+
+La interfaz principal está en `app.js`; el procesamiento de fotos y el control de cámara están aislados en `trip-photos.js`.
 
 ## Despliegue en Vercel con Neon
 

@@ -214,6 +214,16 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
 .trip-photo-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .trip-photo-gallery figure { margin: 0; }
 .trip-photo-gallery figcaption { margin-top: 12px; color: #68756f; font-size: 10px; font-weight: 600; }
+.photo-camera-button { min-height: 34px; padding: 0 12px; font-size: 10px; }
+.camera-dialog { width: min(92vw, 680px); max-width: 680px; padding: 0; border: 0; border-radius: 12px; color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / 28%); }
+.camera-dialog::backdrop { background: rgb(18 32 28 / 72%); }
+.camera-dialog-content { padding: 22px; }
+.camera-dialog-content h2 { margin: 0; font-size: 18px; }
+.camera-purpose { margin: 5px 0 14px; color: var(--muted); font-size: 12px; }
+.camera-video { display: block; width: 100%; max-height: 62vh; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 8px; background: #172a27; }
+.camera-status { min-height: 18px; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.camera-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.camera-dialog-actions button { min-height: 38px; padding: 0 14px; }
 .remove-photo-button { padding: 5px 8px; border: 0; color: #9a6b60; background: transparent; font-size: 10px; }
 .remove-photo-button:hover { color: #c6533f; }
 .billing-panel { padding: 15px; border: 1px solid #e8eeea; border-radius: 9px; background: #fbfcfb; }
@@ -270,6 +280,9 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
   .trip-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trip-photo-view { width: 100%; }
   .trip-photo-gallery { grid-template-columns: 1fr; }
+  .camera-dialog-content { padding: 16px; }
+  .camera-dialog-actions { flex-direction: column-reverse; }
+  .camera-dialog-actions button { width: 100%; }
   .user-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .audit-card { flex-direction: column; }
   .audit-card details { max-width: 100%; }

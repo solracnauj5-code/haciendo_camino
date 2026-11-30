@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#153a35">
   <title>Bitácora de transporte</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <script src="app.js" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -83,14 +83,16 @@
           </div>
           <div class="photo-fields">
             <div class="photo-row trip-photo-row">
-              <label class="photo-button"><span aria-hidden="true">▧</span> Foto del remito<input class="trip-photo-input" data-photo-input="remitoPhoto" type="file" accept="image/*" capture="environment"></label>
-              <span class="photo-hint">En celular podés tomarla con la cámara.</span>
+              <button class="secondary-button photo-camera-button" type="button" data-camera-open="remitoPhoto">Tomar foto del remito</button>
+              <label class="photo-button">Elegir foto existente<input class="trip-photo-input" data-photo-input="remitoPhoto" type="file" accept="image/*"></label>
+              <span class="photo-hint">La cámara se abre dentro de la app.</span>
               <img class="trip-photo-preview" data-photo-preview="remitoPhoto" alt="Vista previa del remito" hidden>
               <button class="remove-photo-button" data-photo-remove="remitoPhoto" type="button" hidden>Quitar foto</button>
             </div>
             <div class="photo-row trip-photo-row">
-              <label class="photo-button"><span aria-hidden="true">▧</span> Foto de salida de aduana<input class="trip-photo-input" data-photo-input="customsExitPhoto" type="file" accept="image/*" capture="environment"></label>
-              <span class="photo-hint">En celular podés tomarla con la cámara.</span>
+              <button class="secondary-button photo-camera-button" type="button" data-camera-open="customsExitPhoto">Tomar foto de salida de aduana</button>
+              <label class="photo-button">Elegir foto existente<input class="trip-photo-input" data-photo-input="customsExitPhoto" type="file" accept="image/*"></label>
+              <span class="photo-hint">La cámara se abre dentro de la app.</span>
               <img class="trip-photo-preview" data-photo-preview="customsExitPhoto" alt="Vista previa de la salida de aduana" hidden>
               <button class="remove-photo-button" data-photo-remove="customsExitPhoto" type="button" hidden>Quitar foto</button>
             </div>
@@ -144,6 +146,18 @@
     </section>
   </main>
 
+  <dialog id="camera-dialog" class="camera-dialog" aria-labelledby="camera-dialog-title">
+    <div class="camera-dialog-content">
+      <h2 id="camera-dialog-title">Tomar foto</h2>
+      <p id="camera-purpose" class="camera-purpose"></p>
+      <video id="camera-video" class="camera-video" autoplay muted playsinline></video>
+      <p id="camera-status" class="camera-status" role="status" aria-live="polite"></p>
+      <div class="camera-dialog-actions">
+        <button id="camera-cancel-button" class="secondary-button" type="button">Cancelar</button>
+        <button id="camera-capture-button" class="primary-button" type="button" disabled>Capturar foto</button>
+      </div>
+    </div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

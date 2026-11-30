@@ -67,6 +67,13 @@ test("allows blob image previews in the content security policy", async () => {
   assert.match(response.headers.get("content-security-policy"), /img-src 'self' data: blob:/);
 });
 
+test("serves the trip photo module with a JavaScript content type", async () => {
+  const response = await request("/trip-photos.js");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^text\/javascript; charset=utf-8/);
+  assert.match(await response.text(), /export function bindTripPhoto/);
+});
+
 function tripInput() {
   return {
     date: "2026-11-20",
