@@ -1,10 +1,11 @@
 const assert = require("node:assert/strict");
+const http = require("node:http");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 const { hashPassword } = require("../auth-utils");
-const { createAppServer } = require("../server");
+const { createAppHandler, createAppServer } = require("../server");
 const { createStore } = require("../data-store");
 
 let dataDir;
@@ -67,11 +68,49 @@ test("allows blob image previews in the content security policy", async () => {
   assert.match(response.headers.get("content-security-policy"), /img-src 'self' data: blob:/);
 });
 
-test("serves the trip photo module with a JavaScript content type", async () => {
-  const response = await request("/trip-photos.js");
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type"), /^text\/javascript; charset=utf-8/);
-  assert.match(await response.text(), /export function bindTripPhoto/);
+test("serves the frontend entry and modules from the public directory", async () => {
+  const [index, app, photos, styles] = await Promise.all([
+    request("/"),
+    request("/app.js"),
+    request("/trip-photos.js"),
+    request("/styles.css")
+  ]);
+  assert.equal(index.status, 200);
+  assert.equal(app.status, 200);
+  assert.equal(photos.status, 200);
+  assert.equal(styles.status, 200);
+  assert.match(index.headers.get("content-type"), /^text\/html; charset=utf-8/);
+  assert.match(app.headers.get("content-type"), /^text\/javascript; charset=utf-8/);
+  assert.match(photos.headers.get("content-type"), /^text\/javascript; charset=utf-8/);
+  assert.match(styles.headers.get("content-type"), /^text\/css; charset=utf-8/);
+  assert.match(await index.text(), /<script src="\/app\.js" type="module"><\/script>/);
+  assert.match(await app.text(), /from "\.\/trip-photos\.js"/);
+  assert.match(await photos.text(), /document\.querySelector/);
+});
+
+test("returns 400 when Vercel's parsed body getter rejects malformed JSON", async () => {
+  const handler = createAppHandler({ store, cookieSecure: false, sessionSecret: "test-session-secret" });
+  const vercelServer = http.createServer((incomingRequest, response) => {
+    Object.defineProperty(incomingRequest, "body", {
+      get() {
+        throw new SyntaxError("Malformed JSON");
+      }
+    });
+    handler(incomingRequest, response);
+  });
+  await new Promise((resolve) => vercelServer.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${vercelServer.address().port}`;
+  try {
+    const response = await fetch(`${url}/api/login`, {
+      method: "POST",
+      headers: { origin: url, "content-type": "application/json" },
+      body: "{"
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "El pedido no contiene JSON válido." });
+  } finally {
+    await new Promise((resolve, reject) => vercelServer.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 function tripInput() {

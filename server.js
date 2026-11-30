@@ -5,6 +5,7 @@ const { hashPassword, verifyPassword } = require("./auth-utils");
 const { createStore, publicUser } = require("./data-store");
 
 const ROOT = __dirname;
+const PUBLIC_ROOT = path.join(ROOT, "public");
 const SESSION_COOKIE = "bitacora_session";
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 4_000_000;
@@ -236,11 +237,20 @@ function createAppHandler(options = {}) {
   }
 
   function readRequestJson(request) {
-    if (request.body !== undefined) {
-      if (typeof request.body === "object" && request.body !== null) return Promise.resolve(request.body);
-      if (typeof request.body === "string") {
+    let body;
+    try {
+      body = request.body;
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return Promise.reject(new HttpError(400, "El pedido no contiene JSON válido."));
+      }
+      throw error;
+    }
+    if (body !== undefined) {
+      if (typeof body === "object" && body !== null) return Promise.resolve(body);
+      if (typeof body === "string") {
         try {
-          return Promise.resolve(JSON.parse(request.body));
+          return Promise.resolve(JSON.parse(body));
         } catch {
           return Promise.reject(new HttpError(400, "El pedido no contiene JSON válido."));
         }
@@ -517,7 +527,7 @@ function createAppHandler(options = {}) {
     const staticFile = STATIC_FILES.get(url.pathname);
     if (request.method === "GET" && staticFile) {
       const [filename, contentType] = staticFile;
-      const content = await require("node:fs/promises").readFile(path.join(ROOT, filename));
+      const content = await require("node:fs/promises").readFile(path.join(PUBLIC_ROOT, filename));
       response.writeHead(200, {
         "Content-Type": contentType,
         "Cache-Control": "no-cache",

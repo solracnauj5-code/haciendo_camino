@@ -13,7 +13,7 @@ Los choferes sólo ven sus viajes. Admin y administrativa pueden consultar todos
 
 En cada campo de foto, el chofer puede abrir la cámara en vivo desde la aplicación o elegir una imagen guardada como alternativa. El navegador solicita permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
 
-La interfaz principal está en `app.js`; el procesamiento de fotos y el control de cámara están aislados en `trip-photos.js`.
+Los archivos de la interfaz están en `public/`; Vercel los sirve como contenido estático y las rutas de `api/` se ejecutan como funciones Node.js. En desarrollo local, `server.js` también sirve esos archivos. `app.js` carga `trip-photos.js` como módulo del navegador.
 
 ## Despliegue en Vercel con Neon
 
