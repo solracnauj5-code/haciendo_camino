@@ -13,7 +13,7 @@ Los choferes sólo ven sus viajes. Admin y administrativa pueden consultar todos
 
 En cada campo de foto, el chofer puede abrir la cámara en vivo desde la aplicación o elegir una imagen guardada como alternativa. El navegador solicita permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
 
-Los archivos de la interfaz están en `public/`; Vercel los sirve como contenido estático y las rutas de `api/` se ejecutan como funciones Node.js. En desarrollo local, `server.js` también sirve esos archivos. `app.js` carga `trip-photos.js` como módulo del navegador.
+Los archivos de la interfaz están en `public/`; Vercel los sirve como contenido estático. Las rutas `/api/*` se reescriben a `api/handler.js`, que enruta el path original dentro del backend; esto permite atender también rutas API anidadas. En desarrollo local, `server.js` sirve esos archivos. `app.js` carga `trip-photos.js` como módulo del navegador.
 
 ## Despliegue en Vercel con Neon
 
@@ -40,7 +40,7 @@ Los archivos de la interfaz están en `public/`; Vercel los sirve como contenido
 
    La contraseña debe tener entre 8 y 256 caracteres. Entregá las credenciales por un canal seguro.
 
-5. Desplegá el proyecto en Vercel. Las funciones de API usan `api/[...path].js`; la base de datos y la clave deben estar configuradas también en el entorno de producción.
+5. Desplegá el proyecto en Vercel. `vercel.json` reescribe las rutas `/api/*` hacia `api/handler.js`; la base de datos y la clave deben estar configuradas también en el entorno de producción.
 
 No uses archivos locales como almacenamiento de producción: Vercel requiere `DATABASE_URL` y se niega a iniciar sin él. El secreto de sesión no debe compartirse ni subirse al repositorio. La autenticación es usuario y contraseña; no hay OAuth ni recuperación por correo.
 

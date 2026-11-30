@@ -88,6 +88,16 @@ test("serves the frontend entry and modules from the public directory", async ()
   assert.match(await photos.text(), /document\.querySelector/);
 });
 
+test("rewrites nested Vercel API routes to the shared handler", async () => {
+  const config = JSON.parse(await fs.readFile(path.join(__dirname, "..", "vercel.json"), "utf8"));
+  assert.deepEqual(config.rewrites, [{
+    source: "/api/:path*",
+    destination: "/api/handler"
+  }]);
+  assert.equal(config.functions["api/**"].excludeFiles, "public/**");
+  await fs.access(path.join(__dirname, "..", "api", "handler.js"));
+});
+
 test("returns 400 when Vercel's parsed body getter rejects malformed JSON", async () => {
   const handler = createAppHandler({ store, cookieSecure: false, sessionSecret: "test-session-secret" });
   const vercelServer = http.createServer((incomingRequest, response) => {
