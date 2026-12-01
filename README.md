@@ -11,6 +11,8 @@ Registro y seguimiento de viajes para una empresa pequeña. Requiere Node.js 20 
 
 Los choferes sólo ven sus viajes. Admin y administrativa pueden consultar todos los viajes; sólo Admin administra usuarios y consulta la auditoría. La administrativa también puede cambiar contraseñas manualmente.
 
+En **Viajes**, se puede filtrar el listado por una fecha exacta, un rango de fechas y chofer. Los filtros se pueden combinar con la búsqueda y la exportación CSV de esa sección respeta los resultados visibles.
+
 En cada campo de foto, el chofer puede abrir la cámara en vivo desde la aplicación o elegir una imagen guardada como alternativa. El navegador solicita permiso para acceder a la cámara; en producción, usá la URL HTTPS de Vercel. Las fotos se reducen a JPEG antes de guardarse. La sección de facturación está visible en el formulario del chofer, pero sólo Admin y Administración pueden editarla.
 
 Los archivos de la interfaz están en `public/`; Vercel los sirve como contenido estático. El logo, favicon y manifest de instalación usan la identidad de Transporte Haciendo Camino. Las rutas `/api/*` se reescriben a `api/handler.js`, que enruta el path original dentro del backend; esto permite atender también rutas API anidadas. En desarrollo local, `server.js` sirve esos archivos. `app.js` carga `trip-photos.js` como módulo del navegador.

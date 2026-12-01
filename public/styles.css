@@ -176,6 +176,11 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
 .trip-list, .user-list, .audit-list { display: grid; gap: 12px; }
 .trip-search { min-height: 39px; margin-bottom: 14px; }
 .trip-search input { height: 37px; }
+.trip-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0 0 15px; }
+.trip-filter { display: grid; min-width: 150px; gap: 5px; color: #7d8984; font-size: 10px; }
+.trip-filter input, .trip-filter select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #dfe5e1; border-radius: 7px; color: var(--ink); background: #fff; font: inherit; }
+.trip-filter input:focus, .trip-filter select:focus { border-color: #6b9b8b; outline: 0; box-shadow: 0 0 0 3px #edf5f1; }
+.trip-filters > .secondary-button { min-height: 38px; }
 .trip-card, .user-card, .audit-card { padding: 17px 19px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
 .trip-card-head, .user-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; }
 .trip-card-head h3 { margin: 4px 0 0; font-size: 16px; }
@@ -281,4 +286,6 @@ h1 { margin-bottom: 8px; font: 800 clamp(27px, 4vw, 34px) "Segoe UI", Arial, san
   .secondary-button { align-self: flex-end; }
   .user-edit-grid { grid-template-columns: 1fr; }
   .period-filter { justify-content: flex-start; }
+  .trip-filter { flex: 1 1 140px; }
+  .trip-filters > .secondary-button { flex: 1 1 100%; }
 }

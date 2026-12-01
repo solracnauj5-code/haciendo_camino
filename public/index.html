@@ -117,6 +117,13 @@
         <button id="trips-export-button" class="secondary-button" type="button" hidden>↓ <span>Exportar CSV</span></button>
       </div>
       <label class="search-field trip-search"><span aria-hidden="true">⌕</span><input id="trip-search" type="search" placeholder="Buscar por chofer, cliente, remito o destino"></label>
+      <div class="trip-filters" role="group" aria-label="Filtros de viajes">
+        <label class="trip-filter"><span>Fecha</span><input id="trip-date-filter" type="date"></label>
+        <label class="trip-filter"><span>Desde</span><input id="trip-from-filter" type="date"></label>
+        <label class="trip-filter"><span>Hasta</span><input id="trip-to-filter" type="date"></label>
+        <label id="trip-driver-filter-label" class="trip-filter"><span>Chofer</span><select id="trip-driver-filter"><option value="">Todos los choferes</option></select></label>
+        <button id="trip-filters-clear" class="secondary-button" type="button">Limpiar filtros</button>
+      </div>
       <div id="trip-list" class="trip-list"></div>
     </section>
 

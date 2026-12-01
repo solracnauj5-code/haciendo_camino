@@ -90,6 +90,7 @@ function showApp(user) {
   document.querySelector("#audit-tab").hidden = user.role !== "ADMIN";
   document.querySelector("#export-button").hidden = user.role === "CHOFER";
   document.querySelector("#trips-export-button").hidden = user.role === "CHOFER";
+  document.querySelector("#trip-driver-filter-label").hidden = user.role === "CHOFER";
   document.querySelector("#create-trip-panel").hidden = user.role !== "CHOFER";
   document.querySelector("#user-create-panel").hidden = user.role !== "ADMIN";
   document.querySelector("#user-password-panel").hidden = !["ADMIN", "ADMINISTRATIVA"].includes(user.role);
@@ -259,18 +260,43 @@ function tripCardMarkup(trip) {
     </article>`;
 }
 
+function filteredTrips() {
+  const query = document.querySelector("#trip-search").value.trim().toLocaleLowerCase("es-AR");
+  const date = document.querySelector("#trip-date-filter").value;
+  const from = document.querySelector("#trip-from-filter").value;
+  const to = document.querySelector("#trip-to-filter").value;
+  const driverId = document.querySelector("#trip-driver-filter").value;
+  return trips.filter((trip) =>
+    (!date || trip.date === date) &&
+    (!from || trip.date >= from) &&
+    (!to || trip.date <= to) &&
+    (!driverId || String(trip.driverId) === driverId) &&
+    [
+      trip.driverName, trip.client, trip.dispatchNumber, trip.remito, trip.origin, trip.destination, statusLabels[trip.status]
+    ].some((value) => String(value || "").toLocaleLowerCase("es-AR").includes(query))
+  );
+}
+
 function renderTrips() {
   document.querySelector("#trip-count").textContent = String(trips.length);
-  const query = document.querySelector("#trip-search").value.trim().toLocaleLowerCase("es-AR");
-  const filtered = trips.filter((trip) => [
-    trip.driverName, trip.client, trip.dispatchNumber, trip.remito, trip.origin, trip.destination, statusLabels[trip.status]
-  ].some((value) => String(value || "").toLocaleLowerCase("es-AR").includes(query)));
+  const filtered = filteredTrips();
   if (!filtered.length) {
-    tripList.innerHTML = `<div class="empty-state"><strong>${trips.length ? "No hay resultados" : "Todavía no hay viajes"}</strong>${trips.length ? "Probá con otro término." : "Cuando registres un viaje, aparecerá acá."}</div>`;
+    tripList.innerHTML = `<div class="empty-state"><strong>${trips.length ? "No hay resultados" : "Todavía no hay viajes"}</strong>${trips.length ? "Ajustá los filtros para ver otros viajes." : "Cuando registres un viaje, aparecerá acá."}</div>`;
     return;
   }
   tripList.innerHTML = filtered.map(tripCardMarkup).join("");
   tripList.querySelectorAll(".trip-card").forEach((card, index) => bindTripCard(card, filtered[index]));
+}
+
+function updateDriverFilter() {
+  const filter = document.querySelector("#trip-driver-filter");
+  const selectedDriverId = filter.value;
+  const drivers = new Map(trips.map((trip) => [String(trip.driverId), trip.driverName || "Chofer"]));
+  filter.replaceChildren(new Option("Todos los choferes", ""));
+  for (const [id, name] of [...drivers].sort((a, b) => a[1].localeCompare(b[1], "es"))) {
+    filter.add(new Option(name, id));
+  }
+  if (drivers.has(selectedDriverId)) filter.value = selectedDriverId;
 }
 
 async function runTripAction(trip, action, confirmMessage) {
@@ -331,6 +357,7 @@ async function refreshTrips() {
   try {
     const result = await apiRequest("/api/trips");
     trips = result.trips;
+    updateDriverFilter();
     renderTrips();
     renderDashboard();
   } catch (error) {
@@ -420,10 +447,9 @@ function escapeCsv(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function exportCsv() {
-  const selected = selectedPeriod();
+function exportCsv(selected) {
   if (!selected.length) {
-    showToast("No hay viajes para exportar en el período seleccionado.", true);
+    showToast("No hay viajes para exportar con los filtros seleccionados.", true);
     return;
   }
   const rows = [[
@@ -480,10 +506,21 @@ document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click",
 }));
 
 document.querySelector("#trip-search").addEventListener("input", renderTrips);
+for (const selector of ["#trip-date-filter", "#trip-from-filter", "#trip-to-filter", "#trip-driver-filter"]) {
+  document.querySelector(selector).addEventListener("change", renderTrips);
+}
+document.querySelector("#trip-filters-clear").addEventListener("click", () => {
+  document.querySelector("#trip-search").value = "";
+  document.querySelector("#trip-date-filter").value = "";
+  document.querySelector("#trip-from-filter").value = "";
+  document.querySelector("#trip-to-filter").value = "";
+  document.querySelector("#trip-driver-filter").value = "";
+  renderTrips();
+});
 document.querySelector("#period-from").addEventListener("change", renderDashboard);
 document.querySelector("#period-to").addEventListener("change", renderDashboard);
-document.querySelector("#export-button").addEventListener("click", exportCsv);
-document.querySelector("#trips-export-button").addEventListener("click", exportCsv);
+document.querySelector("#export-button").addEventListener("click", () => exportCsv(selectedPeriod()));
+document.querySelector("#trips-export-button").addEventListener("click", () => exportCsv(filteredTrips()));
 bindCameraDialog(showToast);
 for (const field of tripPhotoFields) bindTripPhoto(form, field, showToast);
 
